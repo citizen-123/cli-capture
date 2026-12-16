@@ -543,7 +543,8 @@ func transparentTargetCredentialsWithLookup(
 // writePublicTrust writes the CA certificate and trust bundle, both public,
 // into a new directory any user can read, and returns its path.
 func writePublicTrust(caPEM, bundle []byte) (string, error) {
-	dir, err := os.MkdirTemp("", "cli-capture-ca-")
+	// Not $TMPDIR: pam_tmpdir gives root a private one the target cannot enter.
+	dir, err := os.MkdirTemp("/tmp", "cli-capture-ca-")
 	if err != nil {
 		return "", err
 	}
