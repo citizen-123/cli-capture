@@ -75,6 +75,7 @@ type Model struct {
 	detailExpanded      bool
 	detailContent       string
 	injecting           bool   // true while composing a frame to inject
+	injectPending       bool   // a sent frame awaits its injectDoneMsg
 	injectID            string // flow id of the session being injected into
 	injectDir           capture.Direction
 	filtering           bool // true while editing the flow-list filter
@@ -332,16 +333,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, waitPty(m.feeds.Pty) // just re-render; screen already updated
 
 	case injectDoneMsg:
-		if msg.err == nil {
-			m.status = "injected " + msg.dir.String() + " frame"
+		// The editor is open until the frame is written. On failure the
+		// draft is still in it. Close it only if it still holds this draft.
+		m.injectPending = false
+		if msg.err != nil {
+			m.status = "inject failed: " + msg.err.Error()
 			return m, nil
 		}
-		m.status = "inject failed: " + msg.err.Error()
-		if !m.editing {
-			m.editing, m.injecting = true, true
-			m.injectID, m.injectDir = msg.id, msg.dir
-			m.ta.SetValue(msg.draft)
-			m.ta.Focus()
+		m.status = "injected " + msg.dir.String() + " frame"
+		if m.editing && m.injecting && m.injectID == msg.id && m.ta.Value() == msg.draft {
+			m.editing, m.injecting = false, false
+			m.ta.Blur()
 		}
 		return m, nil
 
@@ -700,8 +702,7 @@ func (m *Model) enterInject(dir capture.Direction) {
 	m.status = "Inject " + dir.String()
 }
 
-// injectDoneMsg reports a finished injection. On failure it includes the draft
-// so the editor can reopen with it.
+// injectDoneMsg reports a finished injection of draft into session id.
 type injectDoneMsg struct {
 	id, draft string
 	dir       capture.Direction
@@ -797,15 +798,16 @@ func (m Model) onEditKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case ActEditorSend:
 		if m.injecting {
+			if m.injectPending {
+				return m, nil
+			}
 			cmd, err := m.doInject()
 			if err != nil {
 				m.status = err.Error()
 				return m, nil
 			}
+			m.injectPending = true
 			m.status = "injecting " + m.injectDir.String() + " frame…"
-			m.editing = false
-			m.injecting = false
-			m.ta.Blur()
 			return m, cmd
 		}
 		if m.paused != nil {

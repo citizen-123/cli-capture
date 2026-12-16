@@ -373,15 +373,32 @@ func TestClosedInjectionRetainsEditableDraft(t *testing.T) {
 	}
 }
 
-func TestFailedInjectionReopensItsDraft(t *testing.T) {
+func TestInjectionKeepsTheEditorUntilTheFrameIsWritten(t *testing.T) {
 	m := workflowModel(t)
+	m.editing, m.injecting, m.injectPending = true, true, true
+	m.injectID = "s"
+	m.ta.SetValue("keep me")
+	m.ta.Focus()
 	next, _ := m.Update(injectDoneMsg{id: "s", draft: "keep me", dir: capture.ClientToServer, err: errors.New("peer gone")})
 	m = next.(Model)
-	if !m.editing || !m.injecting || m.ta.Value() != "keep me" || m.injectID != "s" {
-		t.Fatal("failed injection did not return its draft to the editor")
+	if !m.editing || !m.injecting || m.ta.Value() != "keep me" || m.injectPending {
+		t.Fatal("failed injection did not leave its draft in the editor")
 	}
 	if !strings.Contains(m.status, "peer gone") {
 		t.Fatalf("failure not reported: %s", m.status)
+	}
+	next, _ = m.Update(injectDoneMsg{id: "s", draft: "keep me", dir: capture.ClientToServer})
+	m = next.(Model)
+	if m.editing || m.injecting {
+		t.Fatal("written frame left the editor open")
+	}
+
+	// A done message for another draft leaves the current editor alone.
+	m.editing, m.injecting, m.injectID = true, true, "s"
+	m.ta.SetValue("newer")
+	next, _ = m.Update(injectDoneMsg{id: "s", draft: "older", dir: capture.ClientToServer})
+	if m = next.(Model); !m.editing || m.ta.Value() != "newer" {
+		t.Fatal("an older injection closed a newer draft")
 	}
 }
 
