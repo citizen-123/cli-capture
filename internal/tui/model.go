@@ -701,7 +701,7 @@ func (m *Model) enterInject(dir capture.Direction) {
 }
 
 // injectDoneMsg reports a finished injection. On failure it includes the draft
-// back to the editor.
+// so the editor can reopen with it.
 type injectDoneMsg struct {
 	id, draft string
 	dir       capture.Direction
