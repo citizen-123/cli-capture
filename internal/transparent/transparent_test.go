@@ -2,9 +2,11 @@ package transparent
 
 import (
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -186,6 +188,32 @@ func TestListenAddrClose(t *testing.T) {
 	}
 	if err := l.Close(); err != nil {
 		t.Errorf("Close: %v", err)
+	}
+}
+
+func TestListenHoldsThePortOnBothLoopbackFamilies(t *testing.T) {
+	squatter, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		t.Skipf("no IPv6 loopback: %v", err)
+	}
+	defer func() { _ = squatter.Close() }()
+	port := squatter.Addr().(*net.TCPAddr).Port
+	// Another process holds the IPv6 side, so redirected IPv6 traffic would
+	// reach it. Listen must refuse instead of serving IPv4 alone.
+	if l, err := Listen(net.JoinHostPort("127.0.0.1", strconv.Itoa(port))); err == nil {
+		_ = l.Close()
+		t.Fatal("Listen left the IPv6 side of its port to another process")
+	}
+
+	l, err := Listen("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	_, p, _ := net.SplitHostPort(l.Addr())
+	if taken, err := net.Listen("tcp", net.JoinHostPort("::1", p)); err == nil {
+		_ = taken.Close()
+		t.Fatal("the IPv6 side of the listener port was free for another process")
 	}
 }
 
