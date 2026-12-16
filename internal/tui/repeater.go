@@ -269,7 +269,7 @@ func (m Model) repeaterView() string {
 	w := max(1, m.width)
 	height := max(0, m.height-m.chromeHeight())
 	if height < 9 || w < 30 {
-		return fitRepeaterRows("Repeater: enlarge terminal to edit", w, height) + "\n" + m.globalChrome()
+		return fitBlock("Repeater: enlarge terminal to edit", w, height) + "\n" + m.globalChrome()
 	}
 	title := "Repeater"
 	if m.rep.preview != nil {
@@ -318,28 +318,11 @@ func (m Model) repeaterView() string {
 		pendingStyle.Render(repeaterLine(result, w)),
 		dimStyle.Render(repeaterLine(strings.Join(hints, " · "), w)),
 	)
-	return fitRepeaterRows(body, w, height) + "\n" + m.globalChrome()
+	return fitBlock(body, w, height) + "\n" + m.globalChrome()
 }
 
 func repeaterLine(text string, width int) string {
 	return ansi.Truncate(strings.NewReplacer("\r", " ", "\n", " ", "\t", " ").Replace(text), max(1, width), "…")
-}
-
-func fitRepeaterRows(text string, width, height int) string {
-	if height <= 0 {
-		return ""
-	}
-	lines := strings.Split(text, "\n")
-	if len(lines) > height {
-		lines = lines[:height]
-	}
-	for i := range lines {
-		lines[i] = ansi.Truncate(lines[i], max(1, width), "…")
-	}
-	for len(lines) < height {
-		lines = append(lines, "")
-	}
-	return strings.Join(lines, "\n")
 }
 
 func renderRepeaterResponse(f *capture.Flow, width int) string {
