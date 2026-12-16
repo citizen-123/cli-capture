@@ -10,8 +10,31 @@ import (
 )
 
 // Save writes flows to w as indented JSON, a capture session that can be
-// reloaded later with Load.
+// reloaded later with Load. It fails once the JSON passes the size Load
+// accepts: many small messages can grow far past the retained bytes.
 func Save(w io.Writer, flows []*Flow) error {
+	return saveLimited(w, flows, MaxSessionInputBytes)
+}
+
+// errSessionTooLarge reports a session Load could not read back. SaveFile
+// then keeps the previous file.
+var errSessionTooLarge = fmt.Errorf("session JSON exceeds the %d-byte limit that loading accepts", MaxSessionInputBytes)
+
+type limitedWriter struct {
+	w         io.Writer
+	remaining int
+}
+
+func (l *limitedWriter) Write(p []byte) (int, error) {
+	if len(p) > l.remaining {
+		return 0, errSessionTooLarge
+	}
+	l.remaining -= len(p)
+	return l.w.Write(p)
+}
+
+func saveLimited(w io.Writer, flows []*Flow, limit int) error {
+	w = &limitedWriter{w: w, remaining: limit}
 	if flows == nil {
 		flows = []*Flow{}
 	}

@@ -46,7 +46,8 @@ const (
 	// Older flows are evicted when this budget is reached.
 	MaxFlowsInStore = 2048
 
-	// MaxSessionInputBytes is a hard byte limit for an untrusted serialized
-	// session. It includes JSON and base64 expansion as well as retained data.
+	// MaxSessionInputBytes is a hard byte limit for a serialized session,
+	// JSON and base64 expansion included. Save refuses to write a larger one,
+	// because the retention budgets do not bound that expansion.
 	MaxSessionInputBytes = 96 << 20 // 96 MiB
 )

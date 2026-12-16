@@ -3,6 +3,7 @@ package capture
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -86,6 +87,19 @@ func TestSessionRoundTrip(t *testing.T) {
 	}
 	if g.Response == nil || string(g.Response.Body) != "world" {
 		t.Errorf("response not preserved: %+v", g.Response)
+	}
+}
+
+func TestSaveRefusesASessionLoadCannotRead(t *testing.T) {
+	flow := NewFlow("client", "server:443")
+	flow.AddMessage(&Message{Summary: "frame"})
+	var out bytes.Buffer
+	if err := saveLimited(&out, []*Flow{flow}, 64); !errors.Is(err, errSessionTooLarge) {
+		t.Fatalf("save over the limit = %v, want errSessionTooLarge", err)
+	}
+	out.Reset()
+	if err := saveLimited(&out, []*Flow{flow}, MaxSessionInputBytes); err != nil {
+		t.Fatalf("save within the limit: %v", err)
 	}
 }
 
