@@ -243,7 +243,9 @@ func (g *grpcTamperReader) fill() {
 	n, err := g.src.Read(g.readBuf[:])
 	if n > 0 {
 		_, _ = g.in.Write(g.readBuf[:n])
-		if drainErr := g.drain(); drainErr != nil {
+		// The transform runs tamper hooks, and this reader may run in the
+		// HTTP/2 transport's own goroutine, which does not recover panics.
+		if drainErr := Guard(g.drain); drainErr != nil {
 			g.in.Reset()
 			g.srcErr = drainErr
 			return

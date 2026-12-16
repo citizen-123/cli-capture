@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"io"
+	"strings"
 	"testing"
 
 	"github.com/citizen-123/cli-capture/internal/capture"
@@ -195,6 +196,19 @@ func TestGRPCObserversRejectIncompleteOversizedFrameWithoutRetention(t *testing.
 	}))
 	if err == nil {
 		t.Fatal("tamper reader accepted an incomplete oversized frame")
+	}
+}
+
+func TestGRPCTamperReaderTurnsAHookPanicIntoAnError(t *testing.T) {
+	var wire bytes.Buffer
+	if err := writeGRPCFrame(&wire, GRPCMessage{Data: []byte("x")}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := io.ReadAll(NewGRPCTamperReader(&wire, func(GRPCMessage) ([]byte, bool) {
+		panic("hook bug")
+	}))
+	if err == nil || !strings.Contains(err.Error(), "hook bug") {
+		t.Fatalf("read error = %v, want the hook panic as an error", err)
 	}
 }
 
