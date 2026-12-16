@@ -5,8 +5,10 @@ package transparent
 import (
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
 )
 
@@ -24,6 +26,7 @@ func ApplyRedirect(proxyPort, uid int) (teardown func() error, backend string, e
 	if err != nil {
 		return nil, "", err
 	}
+	warnStaleNamespaces(be)
 	namespace, err := NewRuleNamespace()
 	if err != nil {
 		return nil, be.Bin, err
@@ -139,6 +142,23 @@ func runAll(commands []firewallCommand, run commandRunner) error {
 		}
 	}
 	return firstErr
+}
+
+// warnStaleNamespaces logs rules that a killed run left behind. They can
+// redirect this UID to a dead port. A concurrent run uses the same prefix, so
+// they are reported rather than deleted.
+func warnStaleNamespaces(be Backend) {
+	argv := []string{"list", "tables"}
+	if !strings.HasSuffix(be.Bin, "/nft") {
+		argv = []string{"-t", "nat", "-S"}
+	}
+	out, err := exec.Command(be.Bin, argv...).Output()
+	if err != nil {
+		return
+	}
+	for _, name := range staleNamespaces(string(out)) {
+		log.Printf("transparent: firewall rules %s exist from another cli-capture run; if none is running, remove them (see the transparent capture guide)", name)
+	}
 }
 
 func runOne(bin string, argv []string) error {

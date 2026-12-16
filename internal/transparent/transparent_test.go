@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -76,8 +77,8 @@ func TestLegacyCommandPlanCoversIPv4AndIPv6(t *testing.T) {
 		Redirect:     IPTablesRedirect,
 		Flush:        IPTablesFlush,
 		IPv6Bin:      "/usr/sbin/ip6tables",
-		IPv6Redirect: IP6TablesRedirect,
-		IPv6Flush:    IP6TablesFlush,
+		IPv6Redirect: IPTablesRedirect,
+		IPv6Flush:    IPTablesFlush,
 	}
 	redirect, flush, err := backend.commandPlan(RuleNamespace("cli_capture_test"), 8080, 1500)
 	if err != nil {
@@ -277,8 +278,8 @@ func TestConcurrentRuleNamespacesDoNotOverlap(t *testing.T) {
 		Redirect:     IPTablesRedirect,
 		Flush:        IPTablesFlush,
 		IPv6Bin:      "ip6tables",
-		IPv6Redirect: IP6TablesRedirect,
-		IPv6Flush:    IP6TablesFlush,
+		IPv6Redirect: IPTablesRedirect,
+		IPv6Flush:    IPTablesFlush,
 	}
 
 	for namespace := range seen {
@@ -314,6 +315,14 @@ func TestConcurrentRuleNamespacesDoNotOverlap(t *testing.T) {
 	}
 }
 
+func TestStaleNamespacesFindsLeftoverRules(t *testing.T) {
+	nft := "table ip cli_capture_aa\ntable ip6 cli_capture_aa\ntable inet filter\n"
+	ipt := "-P OUTPUT ACCEPT\n-N cli_capture_bb\n-A OUTPUT -j cli_capture_bb\n"
+	if got := staleNamespaces(nft + ipt); !slices.Equal(got, []string{"cli_capture_aa", "cli_capture_bb"}) {
+		t.Fatalf("staleNamespaces = %v", got)
+	}
+}
+
 func TestDetectBackendUsesOnlyTrustedAbsolutePaths(t *testing.T) {
 	var checked []string
 	got, err := detectBackend(trustedBackends, func(path string) (os.FileInfo, error) {
@@ -346,8 +355,8 @@ func TestDetectBackendRejectsLegacyIPv4WithoutIPv6(t *testing.T) {
 		Redirect:     IPTablesRedirect,
 		Flush:        IPTablesFlush,
 		IPv6Bin:      "/usr/sbin/ip6tables",
-		IPv6Redirect: IP6TablesRedirect,
-		IPv6Flush:    IP6TablesFlush,
+		IPv6Redirect: IPTablesRedirect,
+		IPv6Flush:    IPTablesFlush,
 	}
 	available := map[string]bool{candidate.Bin: true}
 	stat := func(path string) (os.FileInfo, error) {

@@ -45,6 +45,9 @@ func newH2ServeConnOpts(handler http.Handler) *http2.ServeConnOpts {
 // immediately, which is required for server/bidi-streaming gRPC.
 func (p *Proxy) serveH2(client net.Conn, target, sni string) {
 	upstream := &http2.Transport{
+		// CloseIdleConnections below misses a stream still open when the
+		// client left. This timer closes that connection later.
+		IdleConnTimeout: time.Minute,
 		TLSClientConfig: p.upstreamConfig(sni),
 		DialTLSContext: func(ctx context.Context, network, addr string, config *tls.Config) (net.Conn, error) {
 			handshakeCtx, cancel := context.WithTimeout(ctx, tlsHandshakeTimeout)

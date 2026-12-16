@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -91,16 +92,6 @@ func IPTablesFlush(namespace RuleNamespace) [][]string {
 	}
 }
 
-// IP6TablesRedirect is the ip6tables equivalent of IPTablesRedirect.
-func IP6TablesRedirect(namespace RuleNamespace, proxyPort, uid int) [][]string {
-	return IPTablesRedirect(namespace, proxyPort, uid)
-}
-
-// IP6TablesFlush removes only the rules owned by namespace.
-func IP6TablesFlush(namespace RuleNamespace) [][]string {
-	return IPTablesFlush(namespace)
-}
-
 // Backend is a firewall tool (nft or iptables) plus its rule builders. Legacy
 // iptables backends also specify an ip6tables companion; automatic application
 // refuses a legacy backend without one rather than bypassing IPv6.
@@ -116,72 +107,23 @@ type Backend struct {
 // trustedBackends enumerates only system-managed absolute binary paths. Rule
 // application runs with the network administration capability, so resolving a tool through the
 // launcher's PATH would let an untrusted environment choose a root command.
-var trustedBackends = []Backend{
-	{
-		Bin:          "/usr/sbin/nft",
-		Redirect:     nftIPRedirect,
-		Flush:        nftIPFlush,
-		IPv6Bin:      "/usr/sbin/nft",
-		IPv6Redirect: nftIP6Redirect,
-		IPv6Flush:    nftIP6Flush,
-	},
-	{
-		Bin:          "/usr/bin/nft",
-		Redirect:     nftIPRedirect,
-		Flush:        nftIPFlush,
-		IPv6Bin:      "/usr/bin/nft",
-		IPv6Redirect: nftIP6Redirect,
-		IPv6Flush:    nftIP6Flush,
-	},
-	{
-		Bin:          "/sbin/nft",
-		Redirect:     nftIPRedirect,
-		Flush:        nftIPFlush,
-		IPv6Bin:      "/sbin/nft",
-		IPv6Redirect: nftIP6Redirect,
-		IPv6Flush:    nftIP6Flush,
-	},
-	{
-		Bin:          "/bin/nft",
-		Redirect:     nftIPRedirect,
-		Flush:        nftIPFlush,
-		IPv6Bin:      "/bin/nft",
-		IPv6Redirect: nftIP6Redirect,
-		IPv6Flush:    nftIP6Flush,
-	},
-	{
-		Bin:          "/usr/sbin/iptables",
-		Redirect:     IPTablesRedirect,
-		Flush:        IPTablesFlush,
-		IPv6Bin:      "/usr/sbin/ip6tables",
-		IPv6Redirect: IP6TablesRedirect,
-		IPv6Flush:    IP6TablesFlush,
-	},
-	{
-		Bin:          "/usr/bin/iptables",
-		Redirect:     IPTablesRedirect,
-		Flush:        IPTablesFlush,
-		IPv6Bin:      "/usr/bin/ip6tables",
-		IPv6Redirect: IP6TablesRedirect,
-		IPv6Flush:    IP6TablesFlush,
-	},
-	{
-		Bin:          "/sbin/iptables",
-		Redirect:     IPTablesRedirect,
-		Flush:        IPTablesFlush,
-		IPv6Bin:      "/sbin/ip6tables",
-		IPv6Redirect: IP6TablesRedirect,
-		IPv6Flush:    IP6TablesFlush,
-	},
-	{
-		Bin:          "/bin/iptables",
-		Redirect:     IPTablesRedirect,
-		Flush:        IPTablesFlush,
-		IPv6Bin:      "/bin/ip6tables",
-		IPv6Redirect: IP6TablesRedirect,
-		IPv6Flush:    IP6TablesFlush,
-	},
-}
+var trustedBackends = func() []Backend {
+	dirs := []string{"/usr/sbin/", "/usr/bin/", "/sbin/", "/bin/"}
+	var out []Backend
+	for _, dir := range dirs {
+		out = append(out, Backend{
+			Bin: dir + "nft", Redirect: nftIPRedirect, Flush: nftIPFlush,
+			IPv6Bin: dir + "nft", IPv6Redirect: nftIP6Redirect, IPv6Flush: nftIP6Flush,
+		})
+	}
+	for _, dir := range dirs {
+		out = append(out, Backend{
+			Bin: dir + "iptables", Redirect: IPTablesRedirect, Flush: IPTablesFlush,
+			IPv6Bin: dir + "ip6tables", IPv6Redirect: IPTablesRedirect, IPv6Flush: IPTablesFlush,
+		})
+	}
+	return out
+}()
 
 // DetectBackend prefers nftables, falls back to paired iptables/ip6tables, and
 // never consults PATH. Every returned command is a fixed absolute path under a
@@ -207,6 +149,19 @@ func detectBackend(candidates []Backend, stat func(string) (os.FileInfo, error))
 func executable(path string, stat func(string) (os.FileInfo, error)) bool {
 	info, err := stat(path)
 	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0
+}
+
+// staleNamespaces lists the rule namespaces another cli-capture run left in
+// the listing of `nft list tables` or `iptables -t nat -S`. A run killed
+// before its teardown leaves its rules behind.
+func staleNamespaces(listing string) []string {
+	var out []string
+	for _, field := range strings.Fields(listing) {
+		if strings.HasPrefix(field, ruleNamespacePrefix) && !slices.Contains(out, field) {
+			out = append(out, field)
+		}
+	}
+	return out
 }
 
 // Shell renders argv command lists as copy-pasteable "<bin> …" lines for logging.
