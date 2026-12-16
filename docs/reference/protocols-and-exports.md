@@ -66,7 +66,8 @@ All exports write verbatim, unredacted traffic to `-dir` (`~/.cli-capture` by de
 
 - Session JSON keeps complete stored bodies and raw bytes, regardless of detail-view preview limits. WebSocket entries keep direction, opcode, timestamp, payload bytes, and an injection marker.
 - Text exports (`flow-<id>.txt`, `flagged.txt`) include decoded text bodies and mark injected WebSocket frames with `[injected]`. Binary bodies appear only as a byte count, so use session JSON to keep them.
-- `-load` rejects a session file larger than 96 MiB, or one that exceeds the capture retention limits below.
+- `-load` rejects a session file of 1 GiB or more, or one that exceeds the capture retention limits below.
+- Saving refuses a session that would reach 1 GiB and keeps the previous file.
 
 ## Capture retention limits
 

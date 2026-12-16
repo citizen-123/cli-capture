@@ -26,7 +26,8 @@ type limitedWriter struct {
 }
 
 func (l *limitedWriter) Write(p []byte) (int, error) {
-	if len(p) > l.remaining {
+	// Load fails once it has read the full limit, so stay one byte under.
+	if len(p) >= l.remaining {
 		return 0, errSessionTooLarge
 	}
 	l.remaining -= len(p)

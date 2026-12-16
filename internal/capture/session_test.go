@@ -101,6 +101,13 @@ func TestSaveRefusesASessionLoadCannotRead(t *testing.T) {
 	if err := saveLimited(&out, []*Flow{flow}, MaxSessionInputBytes); err != nil {
 		t.Fatalf("save within the limit: %v", err)
 	}
+	size := out.Len()
+	if err := saveLimited(io.Discard, []*Flow{flow}, size); !errors.Is(err, errSessionTooLarge) {
+		t.Fatalf("save of exactly the limit = %v, want errSessionTooLarge", err)
+	}
+	if err := saveLimited(io.Discard, []*Flow{flow}, size+1); err != nil {
+		t.Fatalf("save one byte under the limit: %v", err)
+	}
 }
 
 func TestSaveNilSessionLoadsAsEmptyArray(t *testing.T) {

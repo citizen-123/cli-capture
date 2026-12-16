@@ -47,7 +47,10 @@ const (
 	MaxFlowsInStore = 2048
 
 	// MaxSessionInputBytes is a hard byte limit for a serialized session,
-	// JSON and base64 expansion included. Save refuses to write a larger one,
-	// because the retention budgets do not bound that expansion.
-	MaxSessionInputBytes = 96 << 20 // 96 MiB
+	// JSON and base64 expansion included. A full store of small WebSocket
+	// frames expands to about six times its retained bytes. This limit is
+	// far above MaxRetainedStoreBytes for that reason. Load still applies the
+	// retention budgets to each flow. The limit bounds only the read time.
+	// Save refuses a session at or above it.
+	MaxSessionInputBytes = 1 << 30 // 1 GiB
 )
