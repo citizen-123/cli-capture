@@ -35,13 +35,26 @@ func TestCurl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"curl -X POST 'https://api.example.com/v1/x'", "-H 'Content-Type: application/json'", `--data-binary '{"a":1}'`} {
+	for _, want := range []string{"curl -X 'POST' 'https://api.example.com/v1/x'", "-H 'Content-Type: application/json'", `--data-binary '{"a":1}'`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("curl output missing %q:\n%s", want, got)
 		}
 	}
 	if strings.Contains(got, "-H 'Host:") {
 		t.Error("Host header should be omitted from curl")
+	}
+}
+
+func TestCurlQuotesAnUntrustedMethod(t *testing.T) {
+	// A loaded session or an HTTP/2 :method may contain shell syntax.
+	f := httpFlow()
+	f.Request.Meta["method"] = "GET $(touch /tmp/pwned)"
+	got, err := Curl(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(got, "curl -X 'GET $(touch /tmp/pwned)' ") {
+		t.Fatalf("method not single-quoted:\n%s", got)
 	}
 }
 

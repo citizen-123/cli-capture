@@ -49,7 +49,8 @@ func Curl(f *capture.Flow) (string, error) {
 		return "", fmt.Errorf("export: %s flows can't be exported as curl", f.Protocol)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "curl -X %s %s", method(f), shellquote.Single(flowURL(f)))
+	// The method comes from captured or loaded data, so it is quoted like the URL.
+	fmt.Fprintf(&b, "curl -X %s %s", shellquote.Single(method(f)), shellquote.Single(flowURL(f)))
 	for _, k := range sortedKeys(f.Request.Headers) {
 		if strings.EqualFold(k, "Host") {
 			continue
