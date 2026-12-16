@@ -33,7 +33,10 @@ const (
 	maxConnectRequestLine    = 8 << 10
 	maxConnectHeaderLine     = 8 << 10
 	maxConnectHeaders        = 32 << 10
-	idleRelayTimeout         = 2 * time.Minute
+	// idleRelayTimeout ends a relay with no traffic in either direction. Slow
+	// upstream answers, quiet HTTP/2 streams and held intercepts all need it to
+	// be long. maxConcurrentConnections bounds how many relays can wait.
+	idleRelayTimeout = 30 * time.Minute
 )
 
 type Proxy struct {
@@ -143,6 +146,7 @@ func (p *Proxy) Serve() {
 			return
 		}
 		if !p.tryAcquireConnection() {
+			log.Printf("proxy: dropped %s: %d connections already open", conn.RemoteAddr(), maxConcurrentConnections)
 			_ = conn.Close()
 			continue
 		}
@@ -293,6 +297,7 @@ func (p *Proxy) interceptTLS(client net.Conn, target, authority string, requireA
 // Transparent mode gets MITM, scope, h2/gRPC, and interception automatically.
 func (p *Proxy) HandleTransparent(conn net.Conn, target string) {
 	if !p.tryAcquireConnection() {
+		log.Printf("proxy: dropped transparent %s: %d connections already open", conn.RemoteAddr(), maxConcurrentConnections)
 		_ = conn.Close()
 		return
 	}
