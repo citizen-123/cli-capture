@@ -35,17 +35,29 @@ func (l *limitedWriter) Write(p []byte) (int, error) {
 }
 
 func saveLimited(w io.Writer, flows []*Flow, limit int) error {
+	// Encoding the whole array at once would hold a full store's session in
+	// memory before the first write. Each flow is written on its own instead.
 	w = &limitedWriter{w: w, remaining: limit}
-	if flows == nil {
-		flows = []*Flow{}
+	if len(flows) == 0 {
+		_, err := io.WriteString(w, "[]\n")
+		return err
 	}
-	snapshots := make([]*Flow, 0, len(flows))
+	sep := "[\n  "
 	for _, flow := range flows {
-		snapshots = append(snapshots, flow.Snapshot())
+		b, err := json.MarshalIndent(flow.Snapshot(), "  ", "  ")
+		if err != nil {
+			return err
+		}
+		if _, err := io.WriteString(w, sep); err != nil {
+			return err
+		}
+		if _, err := w.Write(b); err != nil {
+			return err
+		}
+		sep = ",\n  "
 	}
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	return enc.Encode(snapshots)
+	_, err := io.WriteString(w, "\n]\n")
+	return err
 }
 
 // SaveFile writes a capture session to path. The session holds request and

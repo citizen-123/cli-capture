@@ -48,7 +48,7 @@ const (
 
 	// MaxSessionInputBytes is a hard byte limit for a serialized session,
 	// JSON and base64 expansion included. A full store of small WebSocket
-	// frames expands to about six times its retained bytes. This limit is
+	// frames expands to about eleven times its retained bytes. This limit is
 	// far above MaxRetainedStoreBytes for that reason. Load still applies the
 	// retention budgets to each flow. The limit bounds only the read time.
 	// Save refuses a session at or above it.

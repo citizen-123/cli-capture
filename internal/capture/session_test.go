@@ -110,6 +110,26 @@ func TestSaveRefusesASessionLoadCannotRead(t *testing.T) {
 	}
 }
 
+func TestSaveWritesTheSameJSONAsOneEncode(t *testing.T) {
+	first := NewFlow("client", "a:443")
+	first.AddMessage(&Message{Summary: "frame", Body: []byte("x")})
+	second := NewFlow("client", "b:443")
+	flows := []*Flow{first, second}
+	var want bytes.Buffer
+	enc := json.NewEncoder(&want)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode([]*Flow{first.Snapshot(), second.Snapshot()}); err != nil {
+		t.Fatal(err)
+	}
+	var got bytes.Buffer
+	if err := Save(&got, flows); err != nil {
+		t.Fatal(err)
+	}
+	if got.String() != want.String() {
+		t.Fatalf("streamed session differs:\n%s\nwant:\n%s", got.String(), want.String())
+	}
+}
+
 func TestSaveNilSessionLoadsAsEmptyArray(t *testing.T) {
 	var buf bytes.Buffer
 	if err := Save(&buf, nil); err != nil {
