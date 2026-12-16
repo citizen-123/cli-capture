@@ -16,7 +16,7 @@ Specification of protocol support, interception edit scope, Repeater template sy
 
 - HTTP/2 header editing is not implemented. HTTP/2 and gRPC editors change the body only.
 - WebSocket handshake and control frames are not intercepted.
-- Observed-only HTTP/2 responses (when response interception is off) stream without buffering and do not store bodies for the detail view.
+- HTTP/1.1 and HTTP/2 responses that are not intercepted stream to the client as they arrive, so server-sent events and long polls stay live. The detail view shows the body (up to 4 MiB) once the response ends.
 - Response bodies encoded with `gzip`, `deflate`, `br`, or `zstd` are decompressed for display while retaining the original `Content-Encoding` header.
 - The interactive editor is a text field. Binary and protobuf payloads appear as hex dumps in the detail view.
 - An unchanged send forwards the original bytes, and a header-only edit keeps the original body. A body the editor cannot show as text appears as a marked placeholder until `Ctrl+R` replaces it.

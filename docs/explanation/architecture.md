@@ -41,7 +41,7 @@ After TLS termination, the proxy inspects the negotiated ALPN protocol and selec
 - **`h2` connections** pass through `serveH2`, bridging Go's `http2.Server`, `ReverseProxy`, and `http2.Transport`. This request-and-response bridge keeps HTTP/2 multiplexing and streaming gRPC frames intact without blocking unrelated streams.
 - **All other connections** pass through the byte-level `bridge` path (`Protocol.Handle`), which detects HTTP/1.1, WebSocket upgrades, and falls back to raw TCP passthrough so unrecognized traffic is never dropped.
 
-The trade-off in the `h2` path is that observed (non-intercepted) HTTP/2 responses stream directly without full-body buffering, and HTTP/2 header modification is not yet wired into the editor.
+Responses that are not intercepted stream directly on both paths, and a bounded copy of the body is kept for the flow. Only intercepted responses are buffered, because the editor needs the whole body. HTTP/2 header modification is not yet wired into the editor.
 
 ## Component map and data flow
 

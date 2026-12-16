@@ -39,7 +39,7 @@ When several pauses are queued, the held-message row can refer to a different fl
 
 An unchanged send forwards the original bytes. A header-only edit keeps the original body, including binary data and line endings. When the editor cannot show a body as text, it displays a marked placeholder instead. To replace that body with text, press `Ctrl+R` and type the new body.
 
-HTTP/2 and gRPC editors change the body only. To change a header, use an HTTP/1.1 flow. To inspect an HTTP/2 response body, arm response interception, because HTTP/2 responses that are not intercepted stream without buffering.
+HTTP/2 and gRPC editors change the body only. To change a header, use an HTTP/1.1 flow. A response that is not intercepted streams through, and its body appears in the detail view once the response ends.
 
 ## Intercept WebSocket frames
 

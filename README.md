@@ -174,7 +174,7 @@ See [How to capture a shell session, aliases, or functions](docs/how-to/capture-
 Current limits:
 
 - HTTP/2 header editing is not yet supported (body editing only).
-- Observed-only HTTP/2 responses stream without buffering.
+- Responses that are not intercepted stream through and show their body once they end.
 - The interactive editor is a text field, while binary and protobuf bodies display as hex dumps.
 - Targets that pin server certificates cannot be decrypted by a local CA.
 
