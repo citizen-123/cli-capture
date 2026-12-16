@@ -601,7 +601,7 @@ impl.Bind(ref.invariant("redirect_rules_torn_down")) {
         impl.symbol("TestExecuteCaptureProgramOutcomesCleanExactlyOnceInOrder")
         impl.symbol("TestExecuteCaptureSignalQuitsThenCleansExactlyOnce")
         impl.symbol("TestApplyTransparentRedirectCatchesHangupAndQuit")
-        impl.symbol("TestRecoverConnectionContainsHandlerPanic")
+        impl.symbol("TestGuardTurnsAPanicIntoAnError")
     ]
 }
 impl.Bind(ref.invariant("credentials_scoped_to_child")) {

@@ -52,8 +52,12 @@ func (rawTCP) handle(
 	defer cancelPendingPauses(tamper, f)
 
 	results := make(chan error, 2)
-	go func() { results <- pumpRawClient(f, client, server, serverConn, tamper, touch) }()
-	go func() { results <- pumpRawServer(f, server, client, clientConn, tamper, touch) }()
+	go func() {
+		results <- Guard(func() error { return pumpRawClient(f, client, server, serverConn, tamper, touch) })
+	}()
+	go func() {
+		results <- Guard(func() error { return pumpRawServer(f, server, client, clientConn, tamper, touch) })
+	}()
 
 	first := <-results
 	if first != nil {

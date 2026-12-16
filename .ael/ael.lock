@@ -132,10 +132,10 @@
           "signature_hash": "ba50c0c180fe3c59f8f000277afc0e2d3abaae8300322f8f0c49a8e10fe0573d",
           "body_hash": "c0f4ecd73cfde2aaa27106201c3af8d41d3d8f4ff77cf3f9c3204b636c52cbfd"
         },
-        "internal::proxy::proxy_boundary_test::TestRecoverConnectionContainsHandlerPanic": {
-          "file": "internal/proxy/proxy_boundary_test.go",
-          "signature_hash": "60062a18f560407050f8f6e9f072d746dd05ce9ce78d01bd3ff1a1272ab7316a",
-          "body_hash": "6d52ef628aaadf8ea8ec585c914b6266a92d2a99c59d533e76d261f395e3193a"
+        "internal::protocol::guard_test::TestGuardTurnsAPanicIntoAnError": {
+          "file": "internal/protocol/guard_test.go",
+          "signature_hash": "15164ad678989c0373344472ede588c9fd3f30716edbbe95be1f91f32a1d80f4",
+          "body_hash": "ea70be3bc92adbcaf91b2eea7a9df815be46ebf908be501269726333cf2865d1"
         }
       }
     },

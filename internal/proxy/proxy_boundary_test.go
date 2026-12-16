@@ -423,11 +423,3 @@ func tcpPair(t *testing.T) (*net.TCPConn, *net.TCPConn) {
 	}
 	return client, server
 }
-
-func TestRecoverConnectionContainsHandlerPanic(t *testing.T) {
-	// A panic that escapes crashes the test binary, which fails the test.
-	func() {
-		defer recoverConnection()
-		panic("malformed traffic")
-	}()
-}

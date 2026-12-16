@@ -167,11 +167,12 @@ func handleWebSocket(
 	}
 
 	results := make(chan error, 2)
+	// Tamper hooks run inside the pumps, so a panic there must not escape.
 	go func() {
-		results <- pumpWS(session, client, f, capture.ClientToServer, tamper, touch)
+		results <- Guard(func() error { return pumpWS(session, client, f, capture.ClientToServer, tamper, touch) })
 	}()
 	go func() {
-		results <- pumpWS(session, server, f, capture.ServerToClient, tamper, touch)
+		results <- Guard(func() error { return pumpWS(session, server, f, capture.ServerToClient, tamper, touch) })
 	}()
 
 	first := <-results
