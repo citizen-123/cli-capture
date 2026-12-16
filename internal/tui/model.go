@@ -332,7 +332,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, waitPty(m.feeds.Pty) // just re-render; screen already updated
 
 	case eventMsg:
+		selected := m.selectedFlow()
 		m.flows = m.store.List()
+		if selected != nil {
+			// Sorting and eviction move rows, so follow the flow, not its row.
+			for i, f := range m.visible() {
+				if f.ID == selected.ID {
+					m.selected = i
+					break
+				}
+			}
+		}
 		if m.viewFlow != nil {
 			// List returns fresh copies, so swap in the viewed flow's latest
 			// copy by ID to keep a streaming flow live in the detail view.

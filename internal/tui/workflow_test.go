@@ -295,6 +295,21 @@ func TestPreloadedSessionNavigatesAndExportsBeforeEvents(t *testing.T) {
 	}
 }
 
+func TestSelectionFollowsTheFlowWhenRowsMove(t *testing.T) {
+	m := workflowModel(t)
+	m.sort = sortSize
+	selected := m.selectedFlow()
+	// A larger flow sorts above the selected one and moves it down a row.
+	big := capture.NewFlow("client", "big.example:80")
+	big.Response = &capture.Message{Body: bytes.Repeat([]byte("x"), 4096)}
+	m.store.Add(big)
+	next, _ := m.Update(eventMsg{})
+	m = next.(Model)
+	if got := m.selectedFlow(); got == nil || got.ID != selected.ID {
+		t.Fatalf("selection moved off flow %s", selected.ID)
+	}
+}
+
 func TestCompleteModalViewsFitAndReflow(t *testing.T) {
 	m := workflowModel(t)
 	var body strings.Builder
