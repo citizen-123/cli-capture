@@ -68,9 +68,11 @@ func (s *Store) Add(f *Flow) {
 	if f == nil {
 		return
 	}
+	// Copy under the store lock, or a concurrent update to the same flow
+	// could store its newer copy first and be replaced by this older one.
+	s.mu.Lock()
 	limitFlow(f)
 	owned := f.Snapshot()
-	s.mu.Lock()
 	_, exists := s.byID[owned.ID]
 	if !exists {
 		s.order = append(s.order, owned.ID)
@@ -97,9 +99,9 @@ func (s *Store) Touch(f *Flow) {
 	if f == nil {
 		return
 	}
+	s.mu.Lock() // copy under the lock, as in Add
 	limitFlow(f)
 	owned := f.Snapshot()
-	s.mu.Lock()
 	if _, exists := s.byID[owned.ID]; !exists {
 		s.order = append(s.order, owned.ID)
 	} else {

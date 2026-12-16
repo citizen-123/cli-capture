@@ -230,6 +230,28 @@ func TestStoreSnapshotsRemainIndependentDuringConcurrentTouches(t *testing.T) {
 	}
 }
 
+func TestConcurrentTouchesStoreTheLatestState(t *testing.T) {
+	// Two producers, like the request and response sides of an HTTP/2
+	// stream, touch one flow at once. The stored copy must include both
+	// changes.
+	for range 200 {
+		store := NewStore()
+		flow := NewFlow("client", "server:443")
+		store.Add(flow)
+		var workers sync.WaitGroup
+		for range 2 {
+			workers.Go(func() {
+				flow.AddMessage(&Message{Summary: "m"})
+				store.Touch(flow)
+			})
+		}
+		workers.Wait()
+		if got, _ := store.Get(flow.ID); len(got.Messages) != 2 {
+			t.Fatalf("stored %d messages after both touches, want 2", len(got.Messages))
+		}
+	}
+}
+
 func TestSnapshotsShareSealedMessagesAndTrimCopies(t *testing.T) {
 	store := NewStore()
 	flow := NewFlow("client", "server:443")
