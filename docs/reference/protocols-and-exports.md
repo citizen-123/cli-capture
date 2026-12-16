@@ -76,6 +76,7 @@ All exports write verbatim, unredacted traffic to `-dir` (`~/.cli-capture` by de
 |---|---|---|
 | Body per message (wire and decoded) | 4 MiB each | The stored body is cut and the message is marked truncated. |
 | Headers per message | 64 KiB | Extra headers are not stored and the message is marked truncated. |
+| WebSocket frame or gRPC message | 1 MiB | The frame passes through unchanged and cannot be edited. WebSocket flows record only its size, and intercepted gRPC streams skip it. |
 | Streaming messages per flow | 1,024 | Later gRPC or WebSocket messages pass through without being stored. |
 | Stored bytes per flow | 16 MiB | Message data is cut to fit and the flow is marked truncated. |
 | Flows in the capture | 2,048 | The oldest flows are dropped from the list. |

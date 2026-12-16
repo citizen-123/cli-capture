@@ -28,8 +28,9 @@ type wsSession struct {
 }
 
 // writeFrame records a delivered data frame before releasing its destination's
-// write lock. Notifications run afterward so observers can safely inject.
-func (s *wsSession) writeFrame(dir capture.Direction, b []byte, msg *capture.Message) error {
+// write lock. Notifications run afterward so observers can safely inject. A
+// frame too large to parse passes its payload as wire, which is copied after b.
+func (s *wsSession) writeFrame(dir capture.Direction, b []byte, wire io.Reader, wireLen uint64, msg *capture.Message) error {
 	dst, mu := s.server, &s.smu
 	if dir == capture.ServerToClient {
 		dst, mu = s.client, &s.cmu
@@ -38,6 +39,13 @@ func (s *wsSession) writeFrame(dir capture.Direction, b []byte, msg *capture.Mes
 	n, err := dst.Write(b)
 	if err == nil && n != len(b) {
 		err = io.ErrShortWrite
+	}
+	if err == nil && wire != nil {
+		var copied int64
+		copied, err = io.Copy(dst, wire)
+		if err == nil && uint64(copied) != wireLen {
+			err = io.ErrUnexpectedEOF
+		}
 	}
 	if err == nil {
 		err = dst.Flush()
@@ -74,7 +82,7 @@ func (s *wsSession) Inject(dir capture.Direction, opcode byte, payload []byte) e
 	}
 	msg := wsMessage(dir, opcode, fr.Payload)
 	msg.Meta["injected"] = "true"
-	return s.writeFrame(dir, fr.encode(), msg)
+	return s.writeFrame(dir, fr.encode(), nil, 0, msg)
 }
 
 func wsMessage(dir capture.Direction, opcode byte, payload []byte) *capture.Message {
@@ -292,6 +300,17 @@ func pumpWS(s *wsSession, src *bufio.ReadWriter, f *capture.Flow, dir capture.Di
 		if dir == capture.ServerToClient && fr.Masked {
 			return fmt.Errorf("masked server WebSocket frame")
 		}
+		if fr.Wire != nil {
+			// Too large to parse or edit: relay it byte for byte, record its size.
+			msg := wsMessage(dir, fr.Opcode, nil)
+			msg.Summary = dir.String() + " ws:" + wsOpcodeName(fr.Opcode) + " " + humanBytes(int(fr.Length)) + " (not retained)"
+			msg.Truncated = true
+			msg.Meta[BodyRepresentationMeta] = BodyRepresentationUnavailable
+			if err := s.writeFrame(dir, fr.header(fr.Length), fr.Wire, fr.Length, msg); err != nil {
+				return err
+			}
+			continue
+		}
 		var msg *capture.Message
 		if isWSData(fr.Opcode) {
 			msg = wsMessage(dir, fr.Opcode, fr.Payload)
@@ -316,7 +335,7 @@ func pumpWS(s *wsSession, src *bufio.ReadWriter, f *capture.Flow, dir capture.Di
 		}
 		// Record the frame with its write, not before a pause. An injection can
 		// overtake a paused frame, so it must also come first in the history.
-		if err := s.writeFrame(dir, fr.encode(), msg); err != nil {
+		if err := s.writeFrame(dir, fr.encode(), nil, 0, msg); err != nil {
 			if msg != nil {
 				f.AddMessage(msg)
 				touch()

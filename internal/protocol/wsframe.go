@@ -25,18 +25,22 @@ const (
 	WSBinary byte = opBinary
 )
 
-// wsFrame is a decoded WebSocket frame with its payload already unmasked.
+// wsFrame is a decoded WebSocket frame with its payload already unmasked. For a
+// data frame over MaxFrameBytes the payload is not read. Wire then yields the
+// still-masked payload bytes to relay unchanged.
 type wsFrame struct {
 	Fin     bool
 	Opcode  byte
 	Masked  bool
 	MaskKey [4]byte
 	Payload []byte
+	Length  uint64
+	Wire    io.Reader
 }
 
 // readWSFrame decodes one RFC 6455 frame, unmasking its payload when present.
-// It deliberately rejects reserved bits, invalid opcodes, malformed control
-// frames, and lengths beyond the retention/parser budget before allocating.
+// It rejects reserved bits, invalid opcodes and malformed control frames. A
+// data frame beyond the retention budget is left unread for relaying.
 func readWSFrame(r *bufio.Reader) (*wsFrame, error) {
 	b0, err := r.ReadByte()
 	if err != nil {
@@ -82,9 +86,6 @@ func readWSFrame(r *bufio.Reader) (*wsFrame, error) {
 			return nil, fmt.Errorf("non-canonical WebSocket frame length")
 		}
 	}
-	if length > capture.MaxFrameBytes {
-		return nil, fmt.Errorf("WebSocket frame exceeds %d-byte limit: %d", capture.MaxFrameBytes, length)
-	}
 	if isWSControl(fr.Opcode) && (!fr.Fin || length > 125) {
 		return nil, fmt.Errorf("invalid fragmented or oversized WebSocket control frame")
 	}
@@ -92,6 +93,11 @@ func readWSFrame(r *bufio.Reader) (*wsFrame, error) {
 		if _, err := io.ReadFull(r, fr.MaskKey[:]); err != nil {
 			return nil, err
 		}
+	}
+	fr.Length = length
+	if length > capture.MaxFrameBytes {
+		fr.Wire = io.LimitReader(r, int64(length))
+		return fr, nil
 	}
 	fr.Payload = make([]byte, int(length))
 	if _, err := io.ReadFull(r, fr.Payload); err != nil {
@@ -107,7 +113,18 @@ func readWSFrame(r *bufio.Reader) (*wsFrame, error) {
 // with MaskKey: reusing the original key reproduces the exact ciphertext for an
 // unchanged payload and produces valid framing for an edited one.
 func (fr *wsFrame) encode() []byte {
-	n := len(fr.Payload)
+	out := fr.header(uint64(len(fr.Payload)))
+	if fr.Masked {
+		masked := make([]byte, len(fr.Payload))
+		copy(masked, fr.Payload)
+		wsMask(masked, fr.MaskKey)
+		return append(out, masked...)
+	}
+	return append(out, fr.Payload...)
+}
+
+// header serializes the frame header for an n-byte payload, mask key included.
+func (fr *wsFrame) header(n uint64) []byte {
 	b0 := fr.Opcode
 	if fr.Fin {
 		b0 |= 0x80
@@ -129,18 +146,14 @@ func (fr *wsFrame) encode() []byte {
 	default:
 		out = append(out, maskBit|127)
 		var ext [8]byte
-		binary.BigEndian.PutUint64(ext[:], uint64(n))
+		binary.BigEndian.PutUint64(ext[:], n)
 		out = append(out, ext[:]...)
 	}
 
 	if fr.Masked {
 		out = append(out, fr.MaskKey[:]...)
-		masked := make([]byte, n)
-		copy(masked, fr.Payload)
-		wsMask(masked, fr.MaskKey)
-		return append(out, masked...)
 	}
-	return append(out, fr.Payload...)
+	return out
 }
 
 // wsMask applies (or reverses, it is its own inverse) the RFC 6455 masking.

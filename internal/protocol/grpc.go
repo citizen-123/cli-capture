@@ -218,6 +218,7 @@ type grpcTamperReader struct {
 	transform GRPCTransform
 	in        bytes.Buffer // raw input awaiting one complete bounded message
 	out       bytes.Buffer // re-framed output ready to serve
+	relay     int          // bytes left of an oversized message being relayed
 	srcErr    error
 	readBuf   [32 * 1024]byte
 }
@@ -249,7 +250,7 @@ func (g *grpcTamperReader) fill() {
 		}
 	}
 	if err != nil {
-		if g.in.Len() > 0 {
+		if g.in.Len() > 0 || g.relay > 0 {
 			g.in.Reset()
 			g.srcErr = fmt.Errorf("incomplete gRPC frame: %w", err)
 			return
@@ -260,6 +261,14 @@ func (g *grpcTamperReader) fill() {
 
 func (g *grpcTamperReader) drain() error {
 	for {
+		if g.relay > 0 {
+			n := min(g.relay, g.in.Len())
+			_, _ = g.out.Write(g.in.Next(n))
+			g.relay -= n
+			if g.relay > 0 {
+				return nil
+			}
+		}
 		if g.in.Len() < 5 {
 			return nil
 		}
@@ -270,7 +279,12 @@ func (g *grpcTamperReader) drain() error {
 		}
 		length := binary.BigEndian.Uint32(header[1:5])
 		if length > capture.MaxFrameBytes {
-			return fmt.Errorf("gRPC frame exceeds %d-byte limit: %d", capture.MaxFrameBytes, length)
+			// Too large to edit: relay the frame unchanged as it arrives.
+			// shortcut: the flow does not record it, so its message list has
+			// a gap. Add a callback if users need to see these messages.
+			_, _ = g.out.Write(g.in.Next(5))
+			g.relay = int(length)
+			continue
 		}
 		total := 5 + int(length)
 		if g.in.Len() < total {
