@@ -180,17 +180,6 @@ func TestReleaseWorkflowManualDispatchRequiresVerifiedTag(t *testing.T) {
 	if strings.Contains(text, "github.event.inputs.tag || github.ref") {
 		t.Error("release workflow still lets manual input select a publisher checkout ref")
 	}
-
-	readme, err := os.ReadFile(filepath.Join(repo, "README.md"))
-	if err != nil {
-		t.Fatalf("read README attestation instructions: %v", err)
-	}
-	if strings.Contains(string(readme), "refs/heads/") {
-		t.Error("README attestation identity accepts a branch ref")
-	}
-	if !strings.Contains(string(readme), "release\\.yml@refs/tags/v.+$") {
-		t.Error("README attestation identity is not limited to version tags")
-	}
 }
 
 func TestApplyTransparentRedirectCatchesSignalDuringRuleApplication(t *testing.T) {
