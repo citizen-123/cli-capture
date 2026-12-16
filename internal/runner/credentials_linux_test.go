@@ -122,7 +122,6 @@ func TestStartAttachesCredentialsToCommandBeforeLaunch(t *testing.T) {
 	_, err = start([]string{executable, "-test.run=^$"},
 		[]string{"TEST_ENV=present"},
 		credentials,
-		nil,
 		func(cmd *exec.Cmd) (*os.File, error) {
 			captured = cmd
 			return nil, stopBeforeLaunch
@@ -153,7 +152,7 @@ func TestStartLeavesOrdinaryCommandCredentialsUnset(t *testing.T) {
 	}
 	stopBeforeLaunch := errors.New("stop before launch")
 	var captured *exec.Cmd
-	_, err = start([]string{executable}, nil, nil, nil, func(cmd *exec.Cmd) (*os.File, error) {
+	_, err = start([]string{executable}, nil, nil, func(cmd *exec.Cmd) (*os.File, error) {
 		captured = cmd
 		return nil, stopBeforeLaunch
 	})

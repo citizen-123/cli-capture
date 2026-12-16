@@ -330,7 +330,7 @@
         },
         "internal::runner::runner::Start": {
           "file": "internal/runner/runner.go",
-          "signature_hash": "b37314226961b88362990e7f1ae605689ce923238872de71b8fe70c1c3fa457d"
+          "signature_hash": "657d12413375a94f67929b9404b7d870847b66a65eecb024e50c3d7e837276f8"
         },
         "internal::runner::runner::TrustBundle": {
           "file": "internal/runner/runner.go",
@@ -338,7 +338,7 @@
         },
         "internal::runner::runner::command": {
           "file": "internal/runner/runner.go",
-          "signature_hash": "b2e8b8f4dc1fe1cbad7469907c10cdce2d418ff22f7ff12e2e61740c2d4a1d43"
+          "signature_hash": "791d883495679f664ba7e59dd19ffbaef6c97902aac016984a7208867f858b84"
         }
       },
       "verifier_symbols": {

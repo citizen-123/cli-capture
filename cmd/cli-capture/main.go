@@ -189,22 +189,17 @@ func run() error {
 	caFile := filepath.Join(stateDir, "ca.pem")
 	bundleFile := filepath.Join(stateDir, "ca-bundle.pem")
 	bundle := runner.TrustBundle(authority.CertPEM(), os.Environ())
-	var caDescriptors []*os.File
 	if secureState != nil {
-		if err := secureState.WriteFile("ca-bundle.pem", bundle, 0o644); err != nil {
-			return fmt.Errorf("write CA bundle: %w", err)
+		// The target runs as another user and cannot read root's state
+		// directory. It gets public copies in a readable temp directory.
+		// Paths, unlike inherited descriptors, still work in its children.
+		publicDir, err := writePublicTrust(authority.CertPEM(), bundle)
+		if err != nil {
+			return fmt.Errorf("write CA for target: %w", err)
 		}
-		for _, name := range []string{"ca.pem", "ca-bundle.pem"} {
-			f, err := secureState.OpenFile(name, os.O_RDONLY, 0)
-			if err != nil {
-				return fmt.Errorf("open %s for target: %w", name, err)
-			}
-			defer func() { _ = f.Close() }()
-			caDescriptors = append(caDescriptors, f)
-		}
-		// ExtraFiles start at descriptor 3. The target retains only these public
-		// certificate descriptors, not access to root's state directory or key.
-		caFile, bundleFile = "/proc/self/fd/3", "/proc/self/fd/4"
+		defer func() { _ = os.RemoveAll(publicDir) }()
+		caFile = filepath.Join(publicDir, "ca.pem")
+		bundleFile = filepath.Join(publicDir, "ca-bundle.pem")
 	} else if err := ownerfile.Write(bundleFile, bundle); err != nil {
 		return fmt.Errorf("write CA bundle: %w", err)
 	}
@@ -303,7 +298,7 @@ func run() error {
 			// rather than typed, and logging it records what actually ran.
 			log.Printf("target: %s", strings.Join(argv, " "))
 			env := runner.ProxyEnvForCredentials(os.Environ(), px.Addr(), caFile, bundleFile, targetCredentials)
-			target, err = runner.Start(argv, env, targetCredentials, caDescriptors...)
+			target, err = runner.Start(argv, env, targetCredentials)
 			if err == nil {
 				return nil
 			}
@@ -543,6 +538,31 @@ func transparentTargetCredentialsWithLookup(
 		return nil, fmt.Errorf("transparent: resolve -transparent-uid %d: %w", uid, err)
 	}
 	return credentials, nil
+}
+
+// writePublicTrust writes the CA certificate and trust bundle, both public,
+// into a new directory any user can read, and returns its path.
+func writePublicTrust(caPEM, bundle []byte) (string, error) {
+	dir, err := os.MkdirTemp("", "cli-capture-ca-")
+	if err != nil {
+		return "", err
+	}
+	// MkdirTemp creates 0700, and the umask may narrow file modes.
+	err = os.Chmod(dir, 0o755)
+	for name, data := range map[string][]byte{"ca.pem": caPEM, "ca-bundle.pem": bundle} {
+		path := filepath.Join(dir, name)
+		if err == nil {
+			err = os.WriteFile(path, data, 0o644)
+		}
+		if err == nil {
+			err = os.Chmod(path, 0o644)
+		}
+	}
+	if err != nil {
+		_ = os.RemoveAll(dir)
+		return "", err
+	}
+	return dir, nil
 }
 
 // logTransparentSetup records the firewall commands the user must run (as root)

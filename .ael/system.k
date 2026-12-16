@@ -329,7 +329,7 @@ ael.Operation(ref.component("transparent"), "apply_redirect") {
 
 ael.Operation(ref.component("runner"), "start_target") {
     title = "Start target"
-    statement = "Starts argv under a PTY with ProxyEnv-injected variables, optionally with resolved uid/gid/groups credentials applied to the child only and with CA descriptors inherited from fd 3."
+    statement = "Starts argv under a PTY with ProxyEnv-injected variables, optionally with resolved uid/gid/groups credentials applied to the child only."
     effects = ["io"]
     pre = ["env was built by ProxyEnv so HTTP(S)_PROXY and ALL_PROXY point at this run's proxy, trust-store-replacing CA variables point at the TrustBundle (CA plus system roots) and NODE_EXTRA_CA_CERTS at the CA alone."]
     post = ["Credentials are set on the child exec.Cmd only; the proxy process identity never changes."]

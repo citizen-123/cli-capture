@@ -196,23 +196,3 @@ func TestTrustBundleKeepsTheUsersRoots(t *testing.T) {
 		t.Fatalf("bundle with unreadable roots = %q, want the CA alone", got)
 	}
 }
-
-func TestCommandWithFilesInheritsCADescriptor(t *testing.T) {
-	executable, err := os.Executable()
-	if err != nil {
-		t.Fatalf("resolve test executable: %v", err)
-	}
-	caFile, err := os.Open(os.DevNull)
-	if err != nil {
-		t.Fatalf("open CA descriptor: %v", err)
-	}
-	defer func() { _ = caFile.Close() }()
-
-	cmd, err := command([]string{executable}, nil, nil, []*os.File{caFile})
-	if err != nil {
-		t.Fatalf("prepare target command: %v", err)
-	}
-	if len(cmd.ExtraFiles) != 1 || cmd.ExtraFiles[0] != caFile {
-		t.Fatalf("target inherited files = %v, want CA descriptor", cmd.ExtraFiles)
-	}
-}

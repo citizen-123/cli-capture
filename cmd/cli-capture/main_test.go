@@ -454,3 +454,27 @@ func TestApplyTransparentRedirectCatchesHangupAndQuit(t *testing.T) {
 		})
 	}
 }
+
+func TestWritePublicTrustIsReadableByAnyUser(t *testing.T) {
+	// The dropped target and its children read these paths, not descriptors.
+	old := syscall.Umask(0o077)
+	defer syscall.Umask(old)
+	dir, err := writePublicTrust([]byte("CA"), []byte("CA+ROOTS"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("directory mode = %v, %v; want 0755", info.Mode().Perm(), err)
+	}
+	for name, want := range map[string]string{"ca.pem": "CA", "ca-bundle.pem": "CA+ROOTS"} {
+		path := filepath.Join(dir, name)
+		info, err := os.Stat(path)
+		if err != nil || info.Mode().Perm() != 0o644 {
+			t.Fatalf("%s mode = %v, %v; want 0644", name, info.Mode().Perm(), err)
+		}
+		if got, _ := os.ReadFile(path); string(got) != want {
+			t.Fatalf("%s = %q, want %q", name, got, want)
+		}
+	}
+}

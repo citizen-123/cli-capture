@@ -186,22 +186,19 @@ var plainWord = regexp.MustCompile(`^[A-Za-z0-9_.:@%+=/-]+$`)
 
 // Start launches argv[0] with argv[1:] under a PTY, using env for its
 // environment. Non-nil credentials run the child as that user. Only the child
-// changes identity, and the cli-capture process is unchanged. Each file is
-// inherited by the child as descriptor 3 onward, read-only by convention, so a
-// dropped target can read a root-private CA through /proc/self/fd. Read and
-// write child I/O via the returned Pty field.
-func Start(argv []string, env []string, credentials *UserCredentials, files ...*os.File) (*Target, error) {
-	return start(argv, env, credentials, files, pty.Start)
+// changes identity, and the cli-capture process is unchanged. Read and write
+// child I/O via the returned Pty field.
+func Start(argv []string, env []string, credentials *UserCredentials) (*Target, error) {
+	return start(argv, env, credentials, pty.Start)
 }
 
 func start(
 	argv []string,
 	env []string,
 	credentials *UserCredentials,
-	files []*os.File,
 	startPTY func(*exec.Cmd) (*os.File, error),
 ) (*Target, error) {
-	cmd, err := command(argv, env, credentials, files)
+	cmd, err := command(argv, env, credentials)
 	if err != nil {
 		return nil, err
 	}
@@ -217,12 +214,7 @@ func start(
 	return t, nil
 }
 
-func command(
-	argv []string,
-	env []string,
-	credentials *UserCredentials,
-	files []*os.File,
-) (*exec.Cmd, error) {
+func command(argv []string, env []string, credentials *UserCredentials) (*exec.Cmd, error) {
 	if len(argv) == 0 {
 		return nil, fmt.Errorf("runner: empty command")
 	}
@@ -236,12 +228,6 @@ func command(
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Env = env
-	for _, file := range files {
-		if file == nil {
-			return nil, fmt.Errorf("runner: nil inherited file")
-		}
-	}
-	cmd.ExtraFiles = append([]*os.File(nil), files...)
 	if err := configureUserCredentials(cmd, credentials); err != nil {
 		return nil, fmt.Errorf("runner: configure target credentials: %w", err)
 	}

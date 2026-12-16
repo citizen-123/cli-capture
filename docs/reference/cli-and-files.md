@@ -67,7 +67,7 @@ All runtime artifacts reside under `-dir` (`~/.cli-capture` by default).
 
 - `-listen` and `-transparent` reject any address that is not a numeric loopback IP. Hostnames such as `localhost` are rejected too.
 - `-transparent-uid` must not be `0` when `-transparent-apply` is enabled.
-- With `-transparent-apply`, the data directory must be root-owned and private. The target cannot read it, so it receives the CA certificate and `ca-bundle.pem` as inherited file descriptors. `NODE_EXTRA_CA_CERTS` points to `/proc/self/fd/3`, and the other CA variables point to `/proc/self/fd/4`.
+- With `-transparent-apply`, the data directory must be root-owned and private. The target cannot read it, so `cli-capture` writes public copies of `ca.pem` and `ca-bundle.pem` to a temporary `cli-capture-ca-*` directory (mode 0755, files 0644). The CA variables point there, and the directory is removed on exit.
 - Specifying `-scope`, `-exclude`, `-mitm`, or `-no-mitm` multiple times retains only the final value.
 - All export files contain unredacted headers, cookies, tokens, and request bodies.
 
