@@ -21,7 +21,6 @@ Scope filters control which flows pause after you arm interception with `Ctrl+Sp
    ```
 
 3. Combine multiple specs into one comma-separated flag value. Passing `-scope` twice keeps only the second flag.
-4. If you want later rules to override earlier rules instead of first-match-wins, add `-last-match`.
 
 ## Control which TLS hosts are decrypted
 

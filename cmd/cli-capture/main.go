@@ -76,7 +76,6 @@ func run() error {
 	var (
 		scopeInc = flag.String("scope", "", "intercept these (comma-separated specs; default: all). Spec: [!][field:]pattern, e.g. '*.github.com', 'path:/v1/*', 'method:=POST', 'host:~^api\\.'")
 		scopeExc = flag.String("exclude", "", "never intercept these (comma-separated specs); wins over -scope")
-		lastWins = flag.Bool("last-match", false, "evaluate all rules and take the last match (default: first match wins)")
 
 		mitmInc = flag.String("mitm", "", "MITM only these TLS hosts (comma-separated specs; default: all)")
 		mitmExc = flag.String("no-mitm", "", "pass these TLS hosts through without decrypting (comma-separated specs)")
@@ -215,7 +214,7 @@ func run() error {
 
 	// Interception scope: an allowlist when -scope is given, otherwise
 	// intercept-all (excludes still apply). Excludes always win over includes.
-	interceptScope, err := buildScope(*scopeInc, *scopeExc, *lastWins)
+	interceptScope, err := buildScope(*scopeInc, *scopeExc)
 	if err != nil {
 		return fmt.Errorf("scope: %v", err)
 	}
@@ -227,7 +226,7 @@ func run() error {
 
 	// MITM policy: MITM everything unless -mitm restricts it; -no-mitm passes
 	// listed TLS hosts through blind.
-	mitmScope, err := buildScope(*mitmInc, *mitmExc, *lastWins)
+	mitmScope, err := buildScope(*mitmInc, *mitmExc)
 	if err != nil {
 		return fmt.Errorf("mitm policy: %v", err)
 	}
@@ -506,29 +505,9 @@ func pumpPTY(target *runner.Target, screen terminal.Emulator, notify chan<- stru
 // not excluded, a denylist); when includes are present the default flips to
 // Exclude (match only what is included, an allowlist). Excludes are ordered
 // first so they win over overlapping includes.
-func buildScope(includes, excludes string, lastWins bool) (*scope.Set, error) {
-	inc := splitComma(includes)
-	exc := splitComma(excludes)
-	set, err := scope.Build(inc, exc, len(inc) == 0)
-	if err != nil {
-		return nil, err
-	}
-	set.LastMatchWins = lastWins
-	return set, nil
-}
-
-func splitComma(s string) []string {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return nil
-	}
-	var out []string
-	for _, p := range strings.Split(s, ",") {
-		if p = strings.TrimSpace(p); p != "" {
-			out = append(out, p)
-		}
-	}
-	return out
+func buildScope(includes, excludes string) (*scope.Set, error) {
+	inc := config.Split(includes)
+	return scope.Build(inc, config.Split(excludes), len(inc) == 0)
 }
 
 // transparentTargetCredentials selects a child identity only for automatic

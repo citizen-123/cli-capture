@@ -144,19 +144,27 @@ func TestExcludeWinsOverInclude(t *testing.T) {
 	}
 }
 
-// TestFirstVsLastMatch shows the LastMatchWins setting changes the verdict.
-func TestFirstVsLastMatch(t *testing.T) {
+// TestFirstMatchWins shows rule order decides overlapping rules. Build lists
+// excludes first for that reason.
+func TestFirstMatchWins(t *testing.T) {
 	inc, _ := Rule1(Include, "*.github.com")
 	exc, _ := Rule1(Exclude, "api.github.com")
 	tgt := Target{Host: "api.github.com"}
-
-	first := &Set{Default: Exclude, Rules: []*Rule{inc, exc}} // first-match-wins ⇒ include
-	if !first.InScope(tgt) {
-		t.Error("first-match-wins: include rule (listed first) should win")
+	if !(&Set{Default: Exclude, Rules: []*Rule{inc, exc}}).InScope(tgt) {
+		t.Error("include listed first should win")
 	}
-	last := &Set{Default: Exclude, Rules: []*Rule{inc, exc}, LastMatchWins: true} // last ⇒ exclude
-	if last.InScope(tgt) {
-		t.Error("last-match-wins: exclude rule (listed last) should win")
+	if (&Set{Default: Exclude, Rules: []*Rule{exc, inc}}).InScope(tgt) {
+		t.Error("exclude listed first should win")
+	}
+}
+
+func TestBodyGlobSpansNewlines(t *testing.T) {
+	s, err := Build([]string{"body:*password*"}, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.InScope(Target{Body: []byte("{\n\"password\": 1\n}")}) {
+		t.Error("body glob should match a multi-line body")
 	}
 }
 

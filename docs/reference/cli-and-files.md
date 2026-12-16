@@ -22,7 +22,6 @@ Arguments after `--` specify the target executable and its arguments. When omitt
 | `-theme <name>` | `dark` | Built-in theme (`dark`, `light`, `high-contrast`, or `none`). Overrides config files. |
 | `-scope <specs>` | all flows | Comma-separated specs selecting flows eligible to pause when interception is armed. |
 | `-exclude <specs>` | none | Comma-separated specs excluded from pausing. Evaluated before `-scope`. |
-| `-last-match` | `false` | Evaluates every scope rule and takes the last match instead of the first match. |
 | `-mitm <specs>` | all hosts | Comma-separated specs selecting TLS hosts to decrypt. |
 | `-no-mitm <specs>` | none | Comma-separated specs tunneled blind without TLS decryption. Still logged as flows. |
 | `-load <file>` | none | Preloads a saved JSON capture session into the traffic list at startup. |

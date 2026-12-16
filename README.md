@@ -138,6 +138,10 @@ Global commands start with the leader key, **`Ctrl+Space`**. Press **`Ctrl+Space
 
 Earlier releases used `Ctrl+A` as the leader. The default leader is now `Ctrl+Space`, which terminals send as a NUL byte, and an ordinary `Ctrl+A` now reaches the target unchanged. To keep the old leader, pass `-leader ctrl+a` for one run or set `"keys": {"leader": "ctrl+a"}` in your configuration file. The flag overrides the file. If your terminal or multiplexer captures `Ctrl+Space`, choose another key such as `-leader ctrl+g`. See [Leader](docs/reference/configuration.md#leader-keysleader) for the accepted keys.
 
+### Removed `-last-match` flag
+
+The `-last-match` flag is gone. Excludes are always evaluated first, so the flag could only let an include override an exclude, which also decrypted hosts passed to `-no-mitm`. Remove it from scripts. Scope results are otherwise unchanged.
+
 ### Proxy and CA environment variables
 
 `cli-capture` injects `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, and `GIT_SSL_CAINFO` into the child process only (and clears `NO_PROXY`). See [CLI flags, environment variables, and files](docs/reference/cli-and-files.md) for the full CLI flag and file reference.
