@@ -12,7 +12,7 @@ type UserCredentials struct {
 }
 
 // LookupUserCredentials resolves uid's primary group and supplementary groups.
-// The returned identity can be passed to StartWithCredentials.
+// The returned identity can be passed to Start.
 func LookupUserCredentials(uid int) (*UserCredentials, error) {
 	return lookupUserCredentials(uid)
 }

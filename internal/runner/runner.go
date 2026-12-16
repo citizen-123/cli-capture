@@ -152,62 +152,23 @@ func ShellCommand(argv []string) []string {
 var plainWord = regexp.MustCompile(`^[A-Za-z0-9_.:@%+=/-]+$`)
 
 // Start launches argv[0] with argv[1:] under a PTY, using env for its
-// environment. Read and write child I/O via the returned Pty field.
-func Start(argv []string, env []string) (*Target, error) {
-	return start(argv, env, nil)
+// environment. Non-nil credentials run the child as that user. Only the child
+// changes identity, and the cli-capture process is unchanged. Each file is
+// inherited by the child as descriptor 3 onward, read-only by convention, so a
+// dropped target can read a root-private CA through /proc/self/fd. Read and
+// write child I/O via the returned Pty field.
+func Start(argv []string, env []string, credentials *UserCredentials, files ...*os.File) (*Target, error) {
+	return start(argv, env, credentials, files, pty.Start)
 }
 
-// StartWithCredentials is Start with the target process configured to run as
-// the resolved user. Only the child receives these credentials; the calling
-// cli-capture process is unchanged.
-func StartWithCredentials(argv []string, env []string, credentials *UserCredentials) (*Target, error) {
-	if credentials == nil {
-		return nil, fmt.Errorf("runner: nil user credentials")
-	}
-	return start(argv, env, credentials)
-}
-
-// StartWithCredentialsAndFiles is StartWithCredentials with additional files
-// inherited by the child as descriptors 3 onward. Callers supply data files
-// read-only; this permits a dropped target to read a root-private CA certificate
-// through /proc/self/fd without directory access to privileged state.
-func StartWithCredentialsAndFiles(
-	argv []string,
-	env []string,
-	credentials *UserCredentials,
-	files []*os.File,
-) (*Target, error) {
-	if credentials == nil {
-		return nil, fmt.Errorf("runner: nil user credentials")
-	}
-	return startWithFiles(argv, env, credentials, files)
-}
-
-func start(argv []string, env []string, credentials *UserCredentials) (*Target, error) {
-	return startWithFiles(argv, env, credentials, nil)
-}
-
-func startWithFiles(argv []string, env []string, credentials *UserCredentials, files []*os.File) (*Target, error) {
-	return startWithPTYFiles(argv, env, credentials, files, pty.Start)
-}
-
-func startWithPTY(
-	argv []string,
-	env []string,
-	credentials *UserCredentials,
-	startPTY func(*exec.Cmd) (*os.File, error),
-) (*Target, error) {
-	return startWithPTYFiles(argv, env, credentials, nil, startPTY)
-}
-
-func startWithPTYFiles(
+func start(
 	argv []string,
 	env []string,
 	credentials *UserCredentials,
 	files []*os.File,
 	startPTY func(*exec.Cmd) (*os.File, error),
 ) (*Target, error) {
-	cmd, err := commandWithFiles(argv, env, credentials, files)
+	cmd, err := command(argv, env, credentials, files)
 	if err != nil {
 		return nil, err
 	}
@@ -223,7 +184,7 @@ func startWithPTYFiles(
 	return t, nil
 }
 
-func commandWithFiles(
+func command(
 	argv []string,
 	env []string,
 	credentials *UserCredentials,

@@ -294,11 +294,11 @@ func run() error {
 			// rather than typed, and logging it records what actually ran.
 			log.Printf("target: %s", strings.Join(argv, " "))
 			env := runner.ProxyEnvForCredentials(os.Environ(), px.Addr(), caFile, targetCredentials)
+			var inherited []*os.File
 			if caDescriptor != nil {
-				target, err = runner.StartWithCredentialsAndFiles(argv, env, targetCredentials, []*os.File{caDescriptor})
-			} else {
-				target, err = startTarget(argv, env, targetCredentials, runner.Start, runner.StartWithCredentials)
+				inherited = append(inherited, caDescriptor)
 			}
+			target, err = runner.Start(argv, env, targetCredentials, inherited...)
 			if err == nil {
 				return nil
 			}
@@ -552,22 +552,6 @@ func transparentTargetCredentialsWithLookup(
 		return nil, fmt.Errorf("transparent: resolve -transparent-uid %d: %w", uid, err)
 	}
 	return credentials, nil
-}
-
-type targetStarter func([]string, []string) (*runner.Target, error)
-type credentialTargetStarter func([]string, []string, *runner.UserCredentials) (*runner.Target, error)
-
-func startTarget(
-	argv []string,
-	env []string,
-	credentials *runner.UserCredentials,
-	start targetStarter,
-	startWithCredentials credentialTargetStarter,
-) (*runner.Target, error) {
-	if credentials != nil {
-		return startWithCredentials(argv, env, credentials)
-	}
-	return start(argv, env)
 }
 
 // logTransparentSetup records the firewall commands the user must run (as root)

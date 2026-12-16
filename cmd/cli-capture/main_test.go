@@ -113,27 +113,6 @@ func TestTransparentTargetCredentialsLeaveNonApplyPathsUnchanged(t *testing.T) {
 			if got != nil {
 				t.Fatal("non-apply path selected child credentials")
 			}
-			ordinaryCalled := false
-			credentialedCalled := false
-			_, err = startTarget(
-				[]string{"target"},
-				nil,
-				got,
-				func([]string, []string) (*runner.Target, error) {
-					ordinaryCalled = true
-					return nil, nil
-				},
-				func([]string, []string, *runner.UserCredentials) (*runner.Target, error) {
-					credentialedCalled = true
-					return nil, nil
-				},
-			)
-			if err != nil {
-				t.Fatalf("startTarget: %v", err)
-			}
-			if !ordinaryCalled || credentialedCalled {
-				t.Fatalf("runner paths: ordinary=%t credentialed=%t, want true/false", ordinaryCalled, credentialedCalled)
-			}
 		})
 	}
 }

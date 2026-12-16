@@ -177,7 +177,7 @@ func TestCommandWithFilesInheritsCADescriptor(t *testing.T) {
 	}
 	defer func() { _ = caFile.Close() }()
 
-	cmd, err := commandWithFiles([]string{executable}, nil, nil, []*os.File{caFile})
+	cmd, err := command([]string{executable}, nil, nil, []*os.File{caFile})
 	if err != nil {
 		t.Fatalf("prepare target command: %v", err)
 	}

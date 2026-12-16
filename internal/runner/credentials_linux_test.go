@@ -111,7 +111,7 @@ func TestConfigureUserCredentialsRejectsMissingGroupReset(t *testing.T) {
 	}
 }
 
-func TestStartWithPTYAttachesCredentialsToCommandBeforeLaunch(t *testing.T) {
+func TestStartAttachesCredentialsToCommandBeforeLaunch(t *testing.T) {
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatalf("resolve test executable: %v", err)
@@ -119,17 +119,17 @@ func TestStartWithPTYAttachesCredentialsToCommandBeforeLaunch(t *testing.T) {
 	credentials := &UserCredentials{uid: 1500, gid: 1600, groups: []uint32{1600, 1700}}
 	stopBeforeLaunch := errors.New("stop before launch")
 	var captured *exec.Cmd
-	_, err = startWithPTY(
-		[]string{executable, "-test.run=^$"},
+	_, err = start([]string{executable, "-test.run=^$"},
 		[]string{"TEST_ENV=present"},
 		credentials,
+		nil,
 		func(cmd *exec.Cmd) (*os.File, error) {
 			captured = cmd
 			return nil, stopBeforeLaunch
 		},
 	)
 	if !errors.Is(err, stopBeforeLaunch) {
-		t.Fatalf("startWithPTY error = %v, want wrapped sentinel", err)
+		t.Fatalf("start error = %v, want wrapped sentinel", err)
 	}
 	if captured == nil {
 		t.Fatal("PTY starter did not receive a command")
@@ -146,19 +146,19 @@ func TestStartWithPTYAttachesCredentialsToCommandBeforeLaunch(t *testing.T) {
 	}
 }
 
-func TestStartWithPTYLeavesOrdinaryCommandCredentialsUnset(t *testing.T) {
+func TestStartLeavesOrdinaryCommandCredentialsUnset(t *testing.T) {
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatalf("resolve test executable: %v", err)
 	}
 	stopBeforeLaunch := errors.New("stop before launch")
 	var captured *exec.Cmd
-	_, err = startWithPTY([]string{executable}, nil, nil, func(cmd *exec.Cmd) (*os.File, error) {
+	_, err = start([]string{executable}, nil, nil, nil, func(cmd *exec.Cmd) (*os.File, error) {
 		captured = cmd
 		return nil, stopBeforeLaunch
 	})
 	if !errors.Is(err, stopBeforeLaunch) {
-		t.Fatalf("startWithPTY error = %v, want sentinel", err)
+		t.Fatalf("start error = %v, want sentinel", err)
 	}
 	if captured == nil {
 		t.Fatal("PTY starter did not receive a command")
