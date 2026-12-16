@@ -427,3 +427,30 @@ func assertLifecycleEvents(t *testing.T, got, want []string) {
 		t.Fatalf("lifecycle events:\n%q\nwant:\n%q", got, want)
 	}
 }
+
+func TestApplyTransparentRedirectCatchesHangupAndQuit(t *testing.T) {
+	// Closing the terminal sends SIGHUP and Ctrl+\ sends SIGQUIT. The capture
+	// must catch both and tear down, not die with rules installed.
+	for _, sig := range []syscall.Signal{syscall.SIGHUP, syscall.SIGQUIT} {
+		t.Run(sig.String(), func(t *testing.T) {
+			state, _, err := applyTransparentRedirect(func() (func() error, string, error) {
+				if err := syscall.Kill(os.Getpid(), sig); err != nil {
+					t.Fatalf("send %v: %v", sig, err)
+				}
+				return func() error { return nil }, "nft", nil
+			})
+			if err != nil {
+				t.Fatalf("applyTransparentRedirect: %v", err)
+			}
+			defer state.stopSignals()
+			select {
+			case got := <-state.signals:
+				if got != sig {
+					t.Fatalf("caught %v, want %v", got, sig)
+				}
+			case <-time.After(time.Second):
+				t.Fatalf("%v was not caught", sig)
+			}
+		})
+	}
+}

@@ -15,6 +15,7 @@ import (
 	"log"
 	"net"
 	"net/url"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -180,6 +181,7 @@ func (p *Proxy) Close() error {
 
 func (p *Proxy) handle(conn net.Conn) {
 	defer func() { _ = conn.Close() }()
+	defer recoverConnection()
 	if err := conn.SetDeadline(time.Now().Add(initialPreambleTimeout)); err != nil {
 		return
 	}
@@ -297,6 +299,7 @@ func (p *Proxy) HandleTransparent(conn net.Conn, target string) {
 	}
 	defer p.releaseConnection()
 	defer func() { _ = conn.Close() }()
+	defer recoverConnection()
 	if err := conn.SetDeadline(time.Now().Add(initialPreambleTimeout)); err != nil {
 		return
 	}
@@ -729,5 +732,15 @@ func humanBytes(n int) string {
 		return fmt.Sprintf("%.1f KB", float64(n)/1024)
 	default:
 		return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
+	}
+}
+
+// recoverConnection keeps a panic on one connection from killing the process,
+// which would skip teardown and leave transparent redirect rules installed.
+// shortcut: covers the connection goroutine only. Goroutines a protocol starts
+// for its own pumps still crash the process. Recover there if one panics.
+func recoverConnection() {
+	if r := recover(); r != nil {
+		log.Printf("proxy: connection handler panic: %v\n%s", r, debug.Stack())
 	}
 }

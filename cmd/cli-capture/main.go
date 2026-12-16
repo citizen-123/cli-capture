@@ -384,12 +384,18 @@ func validateListenerAddresses(proxyAddr, transparentAddr string) error {
 	return nil
 }
 
+// captureSignals end a capture through its teardown. SIGHUP arrives when the
+// terminal window closes, and SIGQUIT comes from Ctrl+\, so both are caught
+// too. Otherwise the default action would kill the process with redirect
+// rules still installed.
+var captureSignals = []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT}
+
 // applyTransparentRedirect starts signal delivery before the first firewall
 // command. A SIGTERM received while rules are being installed is retained until
 // runProgram exits through executeCapture's teardown boundary.
 func applyTransparentRedirect(apply func() (func() error, string, error)) (transparentLifecycle, string, error) {
 	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
+	signal.Notify(signals, captureSignals...)
 	lifecycle := transparentLifecycle{
 		signals:     signals,
 		stopSignals: func() { signal.Stop(signals) },
