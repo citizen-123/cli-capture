@@ -188,7 +188,13 @@ func run() error {
 	}
 	caFile := filepath.Join(stateDir, "ca.pem")
 	bundleFile := filepath.Join(stateDir, "ca-bundle.pem")
-	bundle := runner.TrustBundle(authority.CertPEM(), os.Environ())
+	trustEnv := os.Environ()
+	if secureState != nil {
+		// The caller controls the certificate file variable. Root would read
+		// and publish whatever file it points at. Use the system roots only.
+		trustEnv = nil
+	}
+	bundle := runner.TrustBundle(authority.CertPEM(), trustEnv)
 	if secureState != nil {
 		// The target runs as another user and cannot read root's state
 		// directory. It gets public copies in a readable temp directory.

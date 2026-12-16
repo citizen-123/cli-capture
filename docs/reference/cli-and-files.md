@@ -55,7 +55,7 @@ All runtime artifacts reside under `-dir` (`~/.cli-capture` by default).
 |---|---|---|
 | `ca.pem` | First run | Local MITM CA certificate. |
 | `ca.key` | First run | Private key of the local CA. |
-| `ca-bundle.pem` | Every run | The local CA followed by the roots the target would otherwise trust: the file named by the host `SSL_CERT_FILE`, else the system bundle. Hosts excluded with `-no-mitm` verify against these roots. |
+| `ca-bundle.pem` | Every run | The local CA followed by the roots the target would otherwise trust: the file named by the host `SSL_CERT_FILE`, else the system bundle. With `-transparent-apply` it uses the system bundle only. Hosts excluded with `-no-mitm` verify against these roots. |
 | `cli-capture.log` | Every run | Startup summary (merged configs, theme, leader, listen address, scope/MITM policy, transparent commands). |
 | `session.json` | `Ctrl+Space s` / `:w` | Indented JSON archive of all captured flows and flag states. Reloadable via `-load`. |
 | `capture.har` | `Ctrl+Space h` / `:export har` | HAR 1.2 export of all captured flows. |
