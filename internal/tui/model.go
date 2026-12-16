@@ -334,17 +334,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case eventMsg:
 		m.flows = m.store.List()
 		if m.viewFlow != nil {
-			// Store snapshots are immutable. A new snapshot for the viewed flow
-			// means it changed, and only then does the detail view wrap it again.
+			// List returns fresh copies, so swap in the viewed flow's latest
+			// copy by ID to keep a streaming flow live in the detail view.
 			for _, flow := range m.flows {
 				if flow.ID == m.viewFlow.ID {
-					if flow != m.viewFlow {
-						m.viewFlow = flow
-						m.rewrapDetail()
-					}
+					m.viewFlow = flow
 					break
 				}
 			}
+			m.rewrapDetail()
 		}
 		return m, waitEvent(m.feeds.Events)
 
