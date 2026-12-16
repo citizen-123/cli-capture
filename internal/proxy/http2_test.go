@@ -296,6 +296,29 @@ func TestH2CaptureRetainsNonInterceptedRequestBody(t *testing.T) {
 	}
 }
 
+func TestH2CaptureRetainsNonInterceptedResponseBody(t *testing.T) {
+	store := capture.NewStore()
+	p := &Proxy{store: store, tamper: intercept.NewEngine()}
+	cap := &h2Capture{base: &recordRT{respBody: []byte("streamed reply")}, proxy: p, target: "svc:443", sni: "svc"}
+	req, _ := http.NewRequest("GET", "https://svc/x", nil)
+	resp, err := cap.RoundTrip(req)
+	if err != nil {
+		t.Fatalf("RoundTrip: %v", err)
+	}
+	if got, _ := io.ReadAll(resp.Body); string(got) != "streamed reply" {
+		t.Fatalf("client received %q", got)
+	}
+	_ = resp.Body.Close()
+
+	flow := store.List()[0]
+	if got := string(flow.Response.Body); got != "streamed reply" {
+		t.Errorf("captured response body = %q, want the streamed body", got)
+	}
+	if flow.Status != capture.StatusComplete {
+		t.Errorf("flow status = %v, want complete", flow.Status)
+	}
+}
+
 // TestH2GRPCStreamTamper proves per-message tampering: two streamed gRPC
 // messages are each edited in flight (never buffered) and reach the upstream
 // re-framed.

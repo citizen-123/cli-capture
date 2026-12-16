@@ -131,14 +131,14 @@ func (c *h2Capture) RoundTrip(req *http.Request) (*http.Response, error) {
 		touch()
 	}
 	wrapRequest := func(reader io.Reader, closer io.Closer, grpc bool) {
-		retained := &h2RetainedBody{}
+		retained := &protocol.RetainedBody{}
 		req.Body = &bodyWrap{
-			r:        &h2RetainingReader{reader: reader, retained: retained},
+			r:        retained.Tee(reader),
 			c:        closer,
 			expected: req.ContentLength,
 			onEOF: func() {
 				flow.Mutate(func() {
-					finishH2RetainedRequest(reqMsg, retained, grpc)
+					finishH2Retained(reqMsg, retained, grpc)
 				})
 				touch()
 			},
@@ -401,7 +401,22 @@ func (c *h2Capture) RoundTrip(req *http.Request) (*http.Response, error) {
 		})
 		wrapResponse(observed, original)
 	} else {
-		wrapResponse(resp.Body, resp.Body)
+		// Keep a bounded copy of the streamed body so the flow shows it.
+		original := resp.Body
+		retained := &protocol.RetainedBody{}
+		resp.Body = &bodyWrap{
+			r: retained.Tee(original), c: original, expected: resp.ContentLength,
+			onEOF: func() {
+				flow.Mutate(func() {
+					finishH2Retained(respMsg, retained, false)
+					if flow.Status != capture.StatusError {
+						flow.Status = capture.StatusComplete
+					}
+				})
+				touch()
+			},
+			onError: responseFailed,
+		}
 	}
 	return resp, nil
 }
@@ -463,53 +478,6 @@ func finishH2RequestCapture(message *capture.Message, wire []byte, isGRPC bool) 
 	message.Meta[protocol.BodyRepresentationMeta] = protocol.BodyRepresentationDecoded
 }
 
-// h2RetainedBody keeps a bounded copy of a streamed entity. It does not retain
-// the incoming slice's backing array. Its capacity stays within the shared
-// wire-body budget.
-type h2RetainedBody struct {
-	data      []byte
-	truncated bool
-}
-
-func (b *h2RetainedBody) retain(p []byte) {
-	remaining := capture.MaxRetainedWireBodyBytes - len(b.data)
-	if remaining <= 0 {
-		b.truncated = b.truncated || len(p) != 0
-		return
-	}
-	if len(p) > remaining {
-		p = p[:remaining]
-		b.truncated = true
-	}
-	needed := len(b.data) + len(p)
-	if needed > cap(b.data) {
-		nextCap := cap(b.data) * 2
-		if nextCap < needed {
-			nextCap = needed
-		}
-		if nextCap > capture.MaxRetainedWireBodyBytes {
-			nextCap = capture.MaxRetainedWireBodyBytes
-		}
-		next := make([]byte, len(b.data), nextCap)
-		copy(next, b.data)
-		b.data = next
-	}
-	b.data = append(b.data, p...)
-}
-
-type h2RetainingReader struct {
-	reader   io.Reader
-	retained *h2RetainedBody
-}
-
-func (r *h2RetainingReader) Read(p []byte) (int, error) {
-	n, err := r.reader.Read(p)
-	if n > 0 {
-		r.retained.retain(p[:n])
-	}
-	return n, err
-}
-
 type h2PrefixedBody struct {
 	io.Reader
 	closer io.Closer
@@ -539,15 +507,15 @@ func readH2InterceptBody(body io.ReadCloser) ([]byte, bool, error) {
 	return data, false, nil
 }
 
-func finishH2RetainedRequest(message *capture.Message, retained *h2RetainedBody, isGRPC bool) {
-	if retained.truncated || message.Truncated {
-		message.Raw = append([]byte(nil), retained.data...)
+func finishH2Retained(message *capture.Message, retained *protocol.RetainedBody, isGRPC bool) {
+	if retained.Truncated || message.Truncated {
+		message.Raw = append([]byte(nil), retained.Data...)
 		message.Body = nil
 		message.Truncated = true
 		message.Meta[protocol.BodyRepresentationMeta] = protocol.BodyRepresentationUnavailable
 		return
 	}
-	finishH2RequestCapture(message, retained.data, isGRPC)
+	finishH2RequestCapture(message, retained.Data, isGRPC)
 }
 
 // setBody updates the content length after an edit. HTTP/2 frames the length
