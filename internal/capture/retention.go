@@ -223,17 +223,35 @@ func limitFlowLocked(f *Flow) {
 		f.Messages = append([]*Message(nil), f.Messages[:MaxMessagesPerFlow]...)
 		f.Truncated = true
 	}
-	for _, m := range append([]*Message{f.Request, f.Response}, f.Messages...) {
-		if limitMessage(m) {
-			f.Truncated = true
-		}
-	}
+	// Request and Response change in place through Mutate, so they are
+	// bounded again on each call.
 	remaining := MaxRetainedFlowBytes - flowStaticBytes(f)
-	for _, m := range append([]*Message{f.Request, f.Response}, f.Messages...) {
+	for _, m := range []*Message{f.Request, f.Response} {
 		if m == nil {
 			continue
 		}
-		if trimMessageToBudget(m, max(0, remaining), false) {
+		if limitMessage(m) || trimMessageToBudget(m, max(0, remaining), false) {
+			f.Truncated = true
+		}
+		remaining -= messageBytes(m)
+	}
+	// Streaming messages are bounded once, then sealed and shared with
+	// snapshots. A later trim replaces a sealed message with a trimmed copy.
+	for i, m := range f.Messages {
+		if m == nil {
+			continue
+		}
+		if !m.sealed {
+			if limitMessage(m) {
+				f.Truncated = true
+			}
+			m.sealed = true
+		}
+		if messageBytes(m) > max(0, remaining) {
+			trimmed := cloneMessage(m)
+			trimMessageToBudget(trimmed, max(0, remaining), true)
+			trimmed.sealed = true
+			f.Messages[i], m = trimmed, trimmed
 			f.Truncated = true
 		}
 		remaining -= messageBytes(m)
@@ -296,7 +314,11 @@ func cloneFlow(f *Flow) *Flow {
 	if len(f.Messages) != 0 {
 		out.Messages = make([]*Message, len(f.Messages))
 		for i, m := range f.Messages {
-			out.Messages[i] = cloneMessage(m)
+			if m != nil && m.sealed {
+				out.Messages[i] = m // sealed messages are immutable
+			} else {
+				out.Messages[i] = cloneMessage(m)
+			}
 		}
 	}
 	return out
@@ -307,6 +329,7 @@ func cloneMessage(m *Message) *Message {
 		return nil
 	}
 	out := *m
+	out.sealed = false // a copy belongs to its caller, who may change it
 	out.Body = append([]byte(nil), m.Body...)
 	out.Raw = append([]byte(nil), m.Raw...)
 	out.Headers, _ = copyHeadersLimited(m.Headers, MaxRetainedHeaderBytes, false)

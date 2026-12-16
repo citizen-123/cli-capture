@@ -229,3 +229,32 @@ func TestStoreSnapshotsRemainIndependentDuringConcurrentTouches(t *testing.T) {
 		t.Fatal("reader mutation escaped a Store snapshot")
 	}
 }
+
+func TestSnapshotsShareSealedMessagesAndTrimCopies(t *testing.T) {
+	store := NewStore()
+	flow := NewFlow("client", "server:443")
+	flow.AddMessage(&Message{Body: bytes.Repeat([]byte("m"), 1024)})
+	store.Add(flow)
+	before, _ := store.Get(flow.ID)
+	store.Touch(flow)
+	again, _ := store.Get(flow.ID)
+	if before.Messages[0] != again.Messages[0] {
+		t.Fatal("each snapshot copied a sealed message")
+	}
+
+	// A request and response that fill the flow budget force the stored
+	// message to be trimmed. The earlier snapshot must still show the untrimmed message.
+	big := bytes.Repeat([]byte("x"), MaxRetainedLogicalBodyBytes)
+	flow.Mutate(func() {
+		flow.Request = &Message{Body: big, Raw: big}
+		flow.Response = &Message{Body: big, Raw: big}
+	})
+	store.Touch(flow)
+	trimmed, _ := store.Get(flow.ID)
+	if len(trimmed.Messages[0].Body) != 0 || !trimmed.Messages[0].Truncated {
+		t.Fatalf("message kept %d bytes over the flow budget", len(trimmed.Messages[0].Body))
+	}
+	if len(before.Messages[0].Body) != 1024 || before.Messages[0].Truncated {
+		t.Fatal("trimming changed a message an older snapshot shares")
+	}
+}

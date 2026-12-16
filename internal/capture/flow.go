@@ -93,6 +93,10 @@ type Message struct {
 	// Meta carries protocol-specific fields that don't fit Headers/Body
 	// (gRPC status, WS opcode, HTTP method/path, …).
 	Meta map[string]string
+
+	// sealed marks a streaming message that retention has bounded. A sealed
+	// message is never written again, so snapshots share it and don't copy it.
+	sealed bool
 }
 
 // Snapshot returns an independent deep copy of a message.

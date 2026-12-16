@@ -419,7 +419,7 @@ func (p *Proxy) passthrough(client net.Conn, target, host string) {
 	var wg sync.WaitGroup
 	results := make(chan error, 2)
 	wg.Add(2)
-	pump := func(dst, src net.Conn, m *capture.Message, arrow string) {
+	pump := func(dst, src net.Conn, index int, arrow string) {
 		defer wg.Done()
 
 		buf := make([]byte, 32*1024)
@@ -431,7 +431,11 @@ func (p *Proxy) passthrough(client net.Conn, target, host string) {
 				if written > 0 {
 					total += written
 					flow.Mutate(func() {
-						m.Summary = fmt.Sprintf("%s %s (passthrough)", arrow, humanBytes(total))
+						// Stored messages are shared with snapshots, so replace
+						// the counter message and don't edit it.
+						next := *flow.Messages[index]
+						next.Summary = fmt.Sprintf("%s %s (passthrough)", arrow, humanBytes(total))
+						flow.Messages[index] = &next
 					})
 					touch()
 				}
@@ -451,8 +455,8 @@ func (p *Proxy) passthrough(client net.Conn, target, host string) {
 			return
 		}
 	}
-	go pump(upstreamRelay, clientRelay, up, "→")
-	go pump(clientRelay, upstreamRelay, down, "←")
+	go pump(upstreamRelay, clientRelay, 0, "→")
+	go pump(clientRelay, upstreamRelay, 1, "←")
 
 	first := <-results
 	if first != nil {
