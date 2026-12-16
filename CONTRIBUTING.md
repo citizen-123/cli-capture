@@ -98,3 +98,40 @@ Existing code follows three conventions:
 `cli-capture` captures live traffic verbatim, including authorization headers, cookies, tokens, and full request bodies. Session files, HAR exports, and `flagged.txt` contain unredacted payloads.
 
 **Do not paste real captures into issues, Discussions, or PRs.** Use a synthetic capture against a local server, or redact all secrets before posting. Edit history in public threads keeps removed text.
+
+## Publishing a release
+
+Merging a PR does not publish a release. The release workflow runs for `v*` tags and builds Linux, macOS, and Windows binaries for `amd64` and `arm64`. Release binaries embed the version, commit, and build date.
+
+PR checks validate the GoReleaser configuration and build all six release archives without publishing them.
+
+Before a stable release:
+
+1. Merge the reviewed PR after its checks pass.
+2. Confirm that the `HOMEBREW_TAP_GITHUB_TOKEN` secret has Contents write access to `citizen-123/homebrew-tap`.
+3. Create a new semantic-version tag on the merged commit.
+4. Push that tag to trigger the release workflow.
+
+```bash
+git switch main
+git pull --ff-only
+git tag -a v0.2.0 -m "Release v0.2.0"
+git push origin v0.2.0
+```
+
+The workflow publishes six archives and `checksums.txt` to GitHub Releases. GoReleaser then updates `Casks/cli-capture.rb` in the Homebrew tap with the published URLs and checksums. Do not edit that generated cask for an unpublished version. A prerelease tag leaves the stable cask unchanged.
+
+After the release, check the workflow result and the tap update, then install the published cask:
+
+```bash
+brew update
+brew upgrade --cask citizen-123/tap/cli-capture
+```
+
+A local build in `~/.local/bin` can take precedence over Homebrew, and `type -a cli-capture` shows that order. To check the Homebrew binary directly:
+
+```bash
+"$(brew --prefix)/bin/cli-capture" -version
+```
+
+The Homebrew binary must report the new version, not `dev`.

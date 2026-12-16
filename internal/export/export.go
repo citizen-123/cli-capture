@@ -5,8 +5,9 @@ package export
 
 import (
 	"fmt"
+	"maps"
 	"net"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/citizen-123/cli-capture/internal/capture"
@@ -49,8 +50,9 @@ func Curl(f *capture.Flow) (string, error) {
 		return "", fmt.Errorf("export: %s flows can't be exported as curl", f.Protocol)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "curl -X %s %s", method(f), shellquote.Single(flowURL(f)))
-	for _, k := range sortedKeys(f.Request.Headers) {
+	// The method comes from captured or loaded data, so it is quoted like the URL.
+	fmt.Fprintf(&b, "curl -X %s %s", shellquote.Single(method(f)), shellquote.Single(flowURL(f)))
+	for _, k := range slices.Sorted(maps.Keys(f.Request.Headers)) {
 		if strings.EqualFold(k, "Host") {
 			continue
 		}
@@ -62,13 +64,4 @@ func Curl(f *capture.Flow) (string, error) {
 		fmt.Fprintf(&b, " \\\n  --data-binary %s", shellquote.Single(string(f.Request.Body)))
 	}
 	return b.String(), nil
-}
-
-func sortedKeys(h map[string][]string) []string {
-	keys := make([]string, 0, len(h))
-	for k := range h {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }

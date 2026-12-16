@@ -179,23 +179,16 @@ func (r *Rule) Match(t Target) bool {
 type Set struct {
 	Rules   []*Rule
 	Default Action
-	// LastMatchWins evaluates all rules and takes the last match; the default
-	// (false) is first-match-wins, which is cheaper and more predictable.
-	LastMatchWins bool
 }
 
-// Eval returns the winning Action for t.
+// Eval returns the Action of the first rule that matches t, or the default.
 func (s *Set) Eval(t Target) Action {
-	action := s.Default
 	for _, r := range s.Rules {
 		if r.Match(t) {
-			action = r.Action
-			if !s.LastMatchWins {
-				return action
-			}
+			return r.Action
 		}
 	}
-	return action
+	return s.Default
 }
 
 // InScope is Eval(t) == Include.
@@ -218,7 +211,8 @@ func (s *Set) Compile() error {
 // hosts and path prefixes here.
 func globToRegexp(g string) string {
 	var b strings.Builder
-	b.WriteString("^")
+	// (?s) lets '*' and '?' match newlines, so body globs span multi-line bodies.
+	b.WriteString("(?s)^")
 	for _, r := range g {
 		switch r {
 		case '*':

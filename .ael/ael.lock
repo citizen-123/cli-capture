@@ -1,5 +1,29 @@
 {
   "entities": {
+    "invariant.capture_retention_bounded": {
+      "verifier_symbols": {
+        "internal::capture::retention_test::TestFlowAggregateRetentionCapsStreamingBytes": {
+          "file": "internal/capture/retention_test.go",
+          "signature_hash": "6ab9a6f5a81b5d378b0a8f61b20150f45c13f794aef3edf8d361e75d8032e87b",
+          "body_hash": "82f5ed51b31ae20ae14b4b6817d3c2e3d32328ba3aa980edda564c29a83a5e41"
+        },
+        "internal::capture::retention_test::TestStoreAggregateRetentionEvictsOldFlows": {
+          "file": "internal/capture/retention_test.go",
+          "signature_hash": "023462d77c06632786081283b0ebc89b7100cde88575c8941ccaaab9d7847c20",
+          "body_hash": "8348020ca84b3aba90e2876891ef8811add7d75b9162fcb9837dbfe9ff80df5e"
+        },
+        "internal::capture::retention_test::TestStoreBoundsDirectFlowData": {
+          "file": "internal/capture/retention_test.go",
+          "signature_hash": "dcec578043f4661853d3439ecfc8ee7cb8ed4080e91047219b2f6870792698f0",
+          "body_hash": "ee242ff06f69b0f70843b09bf3a42c1b4c4a74f31121464e1d01c93adf84062c"
+        },
+        "internal::capture::retention_test::TestStoreEvictsOldestFlowsAtRetentionLimit": {
+          "file": "internal/capture/retention_test.go",
+          "signature_hash": "a00314127630fc2545066f6242339e7fa541fdecaeccb281b4a56f5689570522",
+          "body_hash": "625e27c51e8ce26a8b4fb141ad74ff325864355635b0964aef2f7d7c12509723"
+        }
+      }
+    },
     "invariant.captured_secrets_written_owner_only": {
       "verifier_symbols": {
         "internal::capture::session_test::TestSaveFileNarrowsPreexistingSession": {
@@ -43,12 +67,31 @@
         }
       }
     },
+    "invariant.listeners_loopback_only": {
+      "verifier_symbols": {
+        "cmd::cli-capture::main_test::TestValidateListenerAddressesRejectsExternalTransparentBind": {
+          "file": "cmd/cli-capture/main_test.go",
+          "signature_hash": "40767dc2119fc3194c60749179ebb2ccbd175c030c6716fe40e0b3f43e87dadd",
+          "body_hash": "accba265d0e6d086434a6532d2b81d5eaee6efb43794b2967b2377492700ac13"
+        },
+        "internal::proxy::proxy_boundary_test::TestListenRejectsNonLoopbackAddress": {
+          "file": "internal/proxy/proxy_boundary_test.go",
+          "signature_hash": "dbadac2464c459e6b4882e9046d0c238bfc50af8b5e929c37841182f7327ee9a",
+          "body_hash": "7a718235a0cd3cbf0ee6f27699c99d7274b5fe3242e908e5cc6991bb155badfa"
+        },
+        "internal::transparent::transparent_test::TestListenRejectsNonLoopbackAddress": {
+          "file": "internal/transparent/transparent_test.go",
+          "signature_hash": "dbadac2464c459e6b4882e9046d0c238bfc50af8b5e929c37841182f7327ee9a",
+          "body_hash": "48f2149c8b3d84dc50adf6ccf58906f857124702b4c21aac0f84bc6ab2dca54b"
+        }
+      }
+    },
     "invariant.pause_blocks_only_its_connection": {
       "verifier_symbols": {
         "internal::intercept::intercept_test::TestConcurrentSameFlowPausesResolveByUniqueToken": {
           "file": "internal/intercept/intercept_test.go",
           "signature_hash": "438719d1b89c419fd0b3f079fb40700d1627be95784724389a97b9ef41bc5ff8",
-          "body_hash": "78a27d803995fef7336492f180498da0d3302d72c8ba693846a02e75936fc790"
+          "body_hash": "f9c979c10ca668a9ca61b46ca429bcc3e0814192193209e0076922907b59ae20"
         },
         "internal::intercept::intercept_test::TestInScopePausesUntilResolved": {
           "file": "internal/intercept/intercept_test.go",
@@ -69,20 +112,39 @@
     },
     "invariant.redirect_rules_torn_down": {
       "verifier_symbols": {
+        "cmd::cli-capture::main_test::TestApplyTransparentRedirectCatchesHangupAndQuit": {
+          "file": "cmd/cli-capture/main_test.go",
+          "signature_hash": "2221a179e8daf83bb459c7ada67b9d04bf49b15021fa81671ec40406e35b4f08",
+          "body_hash": "ad2714cd2dda9ace3eb4efa038037a4a4e432ad7a4a3eddfe5c18d6f91d66149"
+        },
         "cmd::cli-capture::main_test::TestExecuteCaptureProgramOutcomesCleanExactlyOnceInOrder": {
           "file": "cmd/cli-capture/main_test.go",
           "signature_hash": "95b158d80cd5e36b051c7a88f801d0d32cbcca0ca548b67cf7725b0bfc5c3eab",
-          "body_hash": "9a020e775256f5f904d52a740242a72eeccadb39e8f0cc5bace4bef178c360a0"
+          "body_hash": "4d70188262b3c47b28906a1296ff3abc0caeb2fb430a803c572fd4f63dc08a64"
         },
         "cmd::cli-capture::main_test::TestExecuteCaptureSignalQuitsThenCleansExactlyOnce": {
           "file": "cmd/cli-capture/main_test.go",
           "signature_hash": "08d9d71c997c30b4f9daca3b0c7658077d05500e557c714bc41d4e0a4abe9d1f",
-          "body_hash": "92def8d1013f1ff28f0339f60f07c485fb6b7c5c0344659c753e905a572ae694"
+          "body_hash": "2908203afadd0599695ffde60384f4269c990d367e507afc47f3f3bab9d7915f"
         },
         "cmd::cli-capture::main_test::TestExecuteCaptureTargetNotFoundTearsDownRedirect": {
           "file": "cmd/cli-capture/main_test.go",
           "signature_hash": "ba50c0c180fe3c59f8f000277afc0e2d3abaae8300322f8f0c49a8e10fe0573d",
-          "body_hash": "608b020c44c6cee95060fbf63e19b2601b8f4b9d079cc88ff36d46969c529c17"
+          "body_hash": "c0f4ecd73cfde2aaa27106201c3af8d41d3d8f4ff77cf3f9c3204b636c52cbfd"
+        },
+        "internal::protocol::guard_test::TestGuardTurnsAPanicIntoAnError": {
+          "file": "internal/protocol/guard_test.go",
+          "signature_hash": "15164ad678989c0373344472ede588c9fd3f30716edbbe95be1f91f32a1d80f4",
+          "body_hash": "ea70be3bc92adbcaf91b2eea7a9df815be46ebf908be501269726333cf2865d1"
+        }
+      }
+    },
+    "invariant.store_publish_never_blocks": {
+      "verifier_symbols": {
+        "internal::capture::retention_test::TestStoreSubscriberCoalescesLatestMetadataEvent": {
+          "file": "internal/capture/retention_test.go",
+          "signature_hash": "9988663e8032ae69de35e920af457323454c9b689dbe30cb37e264f74a0baca9",
+          "body_hash": "90ff5837b3fabc28fcfc49b3dcad23b0260316176660c5218aef8d082bcbd18d"
         }
       }
     },
@@ -197,7 +259,7 @@
       "signatures": {
         "internal::capture::store::Store::publish": {
           "file": "internal/capture/store.go",
-          "signature_hash": "e0aaae94546545f23457b952be2c01b27eafc1862403c675fe113ea56e564731"
+          "signature_hash": "bd60d913e2aaba3f2e9884d8c598b10a9fd519923627e160645627ea8743fe2d"
         }
       }
     },
@@ -221,7 +283,7 @@
       "signatures": {
         "internal::intercept::intercept::Engine::pause": {
           "file": "internal/intercept/intercept.go",
-          "signature_hash": "1f0a8ff1d08cd6954f96cb8009849ee6fb33bdac5f0dc83bca77e1606cb3ce23"
+          "signature_hash": "b1ef59588c68a941403377c74eade92a3d783937735878ee7aec28e7971d409e"
         }
       }
     },
@@ -245,7 +307,7 @@
       "signatures": {
         "internal::proxy::proxy::Proxy::interceptTLS": {
           "file": "internal/proxy/proxy.go",
-          "signature_hash": "58ab4e6d0641075676286cacca15d52b1b2eca4e0d3007297831235f2caa456f"
+          "signature_hash": "99b03b3076ed35fd6b4fffd0808fdc1591d3a78650e0443cccbf2982afa9b283"
         },
         "internal::proxy::proxy::Proxy::shouldMITM": {
           "file": "internal/proxy/proxy.go",
@@ -264,15 +326,31 @@
       "signatures": {
         "internal::runner::runner::ProxyEnv": {
           "file": "internal/runner/runner.go",
-          "signature_hash": "e24ee2e9bfe932ffbfe685d4fea6f382a22254ebae7d203615f4ea6f15179afd"
+          "signature_hash": "842fb0809805e6c925805e9c79c464ee112e61678989cad47b37060cb3e5a086"
         },
-        "internal::runner::runner::StartWithCredentials": {
+        "internal::runner::runner::Start": {
           "file": "internal/runner/runner.go",
-          "signature_hash": "59736c0839486d207282c341267edde50083fa4590b6909d430571bf8dba730b"
+          "signature_hash": "657d12413375a94f67929b9404b7d870847b66a65eecb024e50c3d7e837276f8"
+        },
+        "internal::runner::runner::TrustBundle": {
+          "file": "internal/runner/runner.go",
+          "signature_hash": "feb492a5b47104f2b2d7496990cdfbdd22a4a9735a5e2bac1586685f82d525c4"
         },
         "internal::runner::runner::command": {
           "file": "internal/runner/runner.go",
           "signature_hash": "791d883495679f664ba7e59dd19ffbaef6c97902aac016984a7208867f858b84"
+        }
+      },
+      "verifier_symbols": {
+        "internal::runner::runner_test::TestProxyEnvSplitsReplacingAndExtendingTrust": {
+          "file": "internal/runner/runner_test.go",
+          "signature_hash": "f895d9d352f081292c28b0d0308a0ea6d31c6c57c2d472defc246e7418f40905",
+          "body_hash": "510003817bac033640ceb3c60b7bb1adc27aa99d2cb1afd47873c498af64a5c6"
+        },
+        "internal::runner::runner_test::TestTrustBundleKeepsTheUsersRoots": {
+          "file": "internal/runner/runner_test.go",
+          "signature_hash": "e9592a855fde23101b548e021a6492a64cdd70f4aadfc5cd2fb3d43cbfee2ed0",
+          "body_hash": "e249b60f3214108fdb57256860944b85dfba9a5b0a2340250f4a313a5d125350"
         }
       }
     },

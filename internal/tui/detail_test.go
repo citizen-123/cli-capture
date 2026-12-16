@@ -1,11 +1,14 @@
 package tui
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/citizen-123/cli-capture/internal/capture"
 )
 
@@ -34,22 +37,22 @@ func TestRenderFlowDetailHTTP(t *testing.T) {
 
 func TestBodyPreviewHexForBinary(t *testing.T) {
 	binary := []byte{0x00, 0x01, 0x02, 0xff, 0xfe, 0x80}
-	out := bodyPreview(binary, true)
+	out := bodyPreview(binary, 80, true)
 	if !strings.Contains(out, "00 01 02 ff fe 80") {
 		t.Errorf("binary body should hex-dump: %q", out)
 	}
 
 	text := []byte("plain readable text")
-	if got := bodyPreview(text, true); got != "plain readable text" {
+	if got := bodyPreview(text, 80, true); got != "plain readable text" {
 		t.Errorf("text body should render as-is, got %q", got)
 	}
 }
 
 func TestBodyPreviewEmpty(t *testing.T) {
-	if got := bodyPreview([]byte{}, true); got != "" {
+	if got := bodyPreview([]byte{}, 80, true); got != "" {
 		t.Errorf("empty body should render as empty, got %q", got)
 	}
-	if got := bodyPreview(nil, false); got != "" {
+	if got := bodyPreview(nil, 80, false); got != "" {
 		t.Errorf("nil body should render as empty, got %q", got)
 	}
 }
@@ -169,9 +172,9 @@ func TestPrettyJSONExpandsEscapedNewlines(t *testing.T) {
 }
 
 func TestExpandStringRendersTerminalControlsVisibly(t *testing.T) {
-	// JSON decoding turns the JSON escapes below into live terminal control
-	// characters. Expanded text must preserve its line break, while rendering
-	// those controls as harmless visible escapes.
+	// The JSON decoder turns the JSON escapes below into live terminal control
+	// characters. Expanded text must render every control as a harmless visible
+	// escape, including its untrusted line break.
 	raw, err := json.Marshal("first line\nsecond \x1b[31mred\a\u009b1;2R")
 	if err != nil {
 		t.Fatalf("marshal expanded text: %v", err)
@@ -181,7 +184,7 @@ func TestExpandStringRendersTerminalControlsVisibly(t *testing.T) {
 	if !ok {
 		t.Fatal("escaped-newline text should expand")
 	}
-	for _, want := range []string{"first line\n", "second \\x1B[31mred\\x07\\u009B1;2R"} {
+	for _, want := range []string{`first line\x0Asecond \x1B[31mred\x07\u009B1;2R`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("expanded output missing safe text %q: %q", want, out)
 		}
@@ -297,13 +300,11 @@ func TestColorizeJSONKeyVsStringValue(t *testing.T) {
 }
 
 func TestBodyPreviewTruncates(t *testing.T) {
-	big := make([]byte, 20000)
-	for i := range big {
-		big[i] = 'a'
-	}
-	out := bodyPreview(big, true)
-	if !strings.Contains(out, "20000 bytes total") {
-		t.Errorf("large body should note truncation: tail=%q", out[len(out)-40:])
+	body := bytes.Repeat([]byte("a"), 20000)
+	out := bodyPreview(body, 80, true)
+	if strings.Count(out, "a") >= len(body) || !strings.Contains(out, "11808 bytes omitted") ||
+		!strings.Contains(out, "20000 bytes total") || !strings.Contains(out, "export") {
+		t.Fatalf("preview must disclose its exact omission and full-content path: %q", out)
 	}
 }
 
@@ -336,5 +337,165 @@ func TestPrettyJSONLargeBodyWithManyEmbeddedStrings(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("large body expansion missing %q", want)
 		}
+	}
+}
+
+func TestSanitizeCaptureTextEscapesEveryC0AndC1Control(t *testing.T) {
+	var input strings.Builder
+	for r := rune(0); r <= 0x1f; r++ {
+		input.WriteRune(r)
+	}
+	input.WriteRune(0x7f)
+	for r := rune(0x80); r <= 0x9f; r++ {
+		input.WriteRune(r)
+	}
+
+	got := sanitizeCaptureText(input.String())
+	for _, r := range got {
+		if r <= 0x1f || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
+			t.Fatalf("sanitized text retained control %U in %q", r, got)
+		}
+	}
+	for _, want := range []string{`\x00`, `\x1F`, `\x7F`, `\u0080`, `\u009F`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("sanitized text missing %q: %q", want, got)
+		}
+	}
+}
+
+func TestDetailResponseStatusSeparateFromLifecycle(t *testing.T) {
+	for _, status := range []string{"404 Not Found", "500 Internal Server Error"} {
+		f := flowWithResp(status, 0)
+		f.Status = capture.StatusComplete
+		f.Err = errors.New("upstream closed after response")
+		out := ansi.Strip(renderFlowDetail(f, 80, true))
+		for _, want := range []string{"HTTP response: " + status, "lifecycle done", f.Err.Error()} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("missing %q in detail: %s", want, out)
+			}
+		}
+		f.Response.Meta = nil
+		f.Response.Summary = "HTTP/1.1 " + status
+		if out := ansi.Strip(renderFlowDetail(f, 80, true)); !strings.Contains(out, "HTTP response: "+status) {
+			t.Fatalf("summary-only capture lost response status: %s", out)
+		}
+	}
+}
+
+func TestCaptureEditorSeedEscapesControlsAndKeepsLines(t *testing.T) {
+	unsafe := "\x1b]8;;https://attacker.example\x07"
+	m := Model{
+		ta:        newEditor(),
+		paused:    &capture.Flow{Protocol: capture.ProtoHTTP1},
+		pausedMsg: &capture.Message{Raw: []byte("GET / HTTP/1.1\r\nX-Test: " + unsafe + "\r\n\r\nbody")},
+	}
+	m.enterEdit()
+	if got := m.ta.Value(); strings.ContainsAny(got, "\x1b\x07") {
+		t.Fatalf("editor seed emitted a terminal control byte: %q", got)
+	}
+	if got := m.ta.Value(); !strings.Contains(got, "X-Test: ]8;;https://attacker.example") {
+		t.Errorf("editor seed lost the header's printable text: %q", got)
+	}
+	if got := m.ta.Value(); got != strings.ReplaceAll(got, "\r", "") {
+		t.Errorf("editor seed retained carriage return: %q", got)
+	}
+	if got := m.ta.Value(); !strings.Contains(got, "\nX-Test:") {
+		t.Errorf("editor seed lost request line boundaries: %q", got)
+	}
+}
+
+func TestRenderFlowDetailEscapesCapturedTerminalControls(t *testing.T) {
+	osc := "\x1b]8;;https://attacker.example\x07"
+	c1 := "\u009b1;2R"
+	f := capture.NewFlow("client", "server"+osc)
+	f.Protocol = capture.Protocol("http" + c1)
+	f.SNI = "sni" + osc
+	f.Err = errors.New("error" + c1)
+	f.Request = &capture.Message{
+		Direction: capture.ClientToServer,
+		Summary:   "GET " + osc,
+		Headers:   map[string][]string{"X" + c1: {"value" + osc}},
+		Meta:      map[string]string{"meta" + osc: "value" + c1},
+		Body:      []byte(strings.Repeat("text ", 24) + "\n" + osc + c1),
+	}
+	f.Response = &capture.Message{Summary: "response" + c1}
+	f.Messages = []*capture.Message{{Direction: capture.ServerToClient, Summary: "stream" + osc, Body: []byte("body" + c1)}}
+
+	out := renderFlowDetail(f, 80, true)
+	for _, unsafe := range []string{osc, c1} {
+		if strings.Contains(out, unsafe) {
+			t.Errorf("detail emitted untrusted terminal sequence %q: %q", unsafe, out)
+		}
+	}
+	for _, safe := range []string{`\x1B]8;;https://attacker.example\x07`, `\u009B1;2R`} {
+		if !strings.Contains(out, safe) {
+			t.Errorf("detail missing escaped capture text %q: %q", safe, out)
+		}
+	}
+}
+func TestDetailStreamingDirectionAndProvenance(t *testing.T) {
+	f := capture.NewFlow("client", "server")
+	f.Protocol = capture.ProtoWebSocket
+	f.Messages = []*capture.Message{
+		{Direction: capture.ClientToServer, Summary: "→ ws:text 4 B", Body: []byte("sent"), Meta: map[string]string{"injected": "true"}},
+		{Direction: capture.ServerToClient, Summary: "← ws:text 4 B", Body: []byte("echo")},
+	}
+	out := ansi.Strip(renderFlowDetail(f, 80, true))
+	if strings.Count(out, "→") != 1 || strings.Count(out, "←") != 1 || strings.Count(out, "[injected]") != 1 {
+		t.Fatalf("streaming identity duplicated or omitted: %s", out)
+	}
+	if !strings.Contains(out, "sent") || !strings.Contains(out, "echo") {
+		t.Fatalf("streaming payloads missing: %s", out)
+	}
+}
+
+func TestDetailRawExpandedSwitchPreservesCapture(t *testing.T) {
+	f := flowWithResp("200 OK", 0)
+	f.Response.Body = []byte(`{"nested":"{\"value\":42}","lines":"a\nb"}`)
+	f.Response.Raw = append([]byte("HTTP/1.1 200 OK\r\nX-Control: \x1b[2J\r\n\r\n"), f.Response.Body...)
+	body, raw := bytes.Clone(f.Response.Body), bytes.Clone(f.Response.Raw)
+	expanded := ansi.Strip(wrapDetail(f, 100, true))
+	literal := ansi.Strip(wrapDetail(f, 100, false))
+	if !strings.Contains(expanded, "expanded JSON") || strings.Contains(literal, "expanded JSON") {
+		t.Fatalf("mode did not change JSON representation:\nexpanded=%s\nraw=%s", expanded, literal)
+	}
+	if !strings.Contains(literal, "Captured serialized HTTP/1.1") ||
+		!strings.Contains(literal, `\x1B[2J`) || !strings.Contains(literal, string(body)) {
+		t.Fatalf("raw mode lost serialized data or safe controls: %s", literal)
+	}
+	if again := ansi.Strip(wrapDetail(f, 100, true)); again != expanded ||
+		!bytes.Equal(body, f.Response.Body) || !bytes.Equal(raw, f.Response.Raw) {
+		t.Fatal("switching representations mutated captured bytes or expanded output")
+	}
+	f.Response.Raw = nil
+	if fallback := ansi.Strip(renderFlowDetail(f, 100, false)); !strings.Contains(fallback, "Captured body fallback") || !strings.Contains(fallback, string(body)) {
+		t.Fatalf("missing explicitly labeled captured-body fallback: %s", fallback)
+	}
+}
+
+func TestDetailBinaryRowsFitNarrowWidths(t *testing.T) {
+	body := bytes.Repeat([]byte{0, 1, 0x80, 0xff}, 20)
+	for _, width := range []int{12, 17, 24, 36, 80} {
+		out := bodyPreview(body, width, true)
+		for _, row := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
+			if ansi.StringWidth(row) > width {
+				t.Fatalf("hex row overflows %d cells: %q", width, row)
+			}
+			if strings.Contains(row, "|") && strings.Count(row, "|") != 2 {
+				t.Fatalf("ASCII column split from hex bytes: %q", row)
+			}
+		}
+	}
+}
+
+func TestDetailMessageLimitDisclosesOmittedCount(t *testing.T) {
+	f := capture.NewFlow("client", "server")
+	f.Protocol = capture.ProtoWebSocket
+	for range 302 {
+		f.Messages = append(f.Messages, &capture.Message{Summary: "ws:text", Body: []byte("payload")})
+	}
+	out := ansi.Strip(renderFlowDetail(f, 80, true))
+	if strings.Count(out, "payload") != 300 || !strings.Contains(out, "2 messages omitted (302 total)") || !strings.Contains(out, "export") {
+		t.Fatal("message preview did not bound content and disclose the full-content path")
 	}
 }

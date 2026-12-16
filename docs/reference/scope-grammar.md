@@ -1,6 +1,6 @@
 # Scope specification grammar
 
-Syntax and evaluation rules for `-scope`, `-exclude`, `-mitm`, `-no-mitm`, and `-last-match`.
+Syntax and evaluation rules for `-scope`, `-exclude`, `-mitm`, and `-no-mitm`.
 
 ## Role of scope flags
 
@@ -51,7 +51,8 @@ host:~^(api|cdn)\.    # RE2 host regex
 
 ## Evaluation order and constraints
 
-- By default, evaluation is first-match-wins. Passing `-last-match` evaluates all rules and takes the final matching rule.
+- Evaluation is first-match-wins. Excludes are evaluated first and take precedence over an overlapping include.
+- In glob patterns, `*` and `?` also match newlines, so `body:*password*` matches a multi-line body.
 - Multiple comma-separated specs within one flag combine with logical OR (each spec forms one single-condition rule).
 - Repeating `-scope`, `-exclude`, `-mitm`, or `-no-mitm` on the command line keeps only the last occurrence.
 - Effective policies are written to `~/.cli-capture/cli-capture.log` at startup under `intercept scope:` and `mitm policy:`.

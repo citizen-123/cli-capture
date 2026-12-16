@@ -14,7 +14,7 @@ The **left pane** runs your target CLI in an interactive terminal. The **right p
 │                             ││ ▶ POST /v1/messages         │
 │                             ││ [e]dit  [f]orward  [d]rop   │
 └─────────────────────────────┘└─────────────────────────────┘
- ? for help · Ctrl+A w switch pane · Ctrl+A i arm intercept · Ctrl+A q quit
+ Ctrl+Space ? help · Ctrl+Space w switch pane · Ctrl+Space i intercept
 ```
 
 Read the [first capture tutorial](docs/tutorial/first-capture.md) or browse the [documentation index](docs/README.md): [how-to guides](docs/README.md#how-to-guides), [reference](docs/README.md#reference), and [architecture](docs/explanation/architecture.md).
@@ -36,14 +36,15 @@ Use it to:
 
 ## Features
 
-- **Capture modes:** proxy-env injection (no elevated privileges) or Linux transparent redirect for programs that ignore `HTTP_PROXY`.
+- **Capture modes:** proxy-env injection (no elevated privileges) or Linux transparent redirect for programs that ignore `HTTP_PROXY`. Proxy and transparent listeners bind only to loopback addresses.
 - **Local TLS MITM:** creates a local CA on first run and generates leaf certificates per SNI for the child process only.
 - **Protocol support:** HTTP/1.1, HTTP/2, gRPC, WebSocket, and raw-TCP passthrough fallback.
-- **Live tampering:** pause matching flows to edit, forward, or drop them, plus live WebSocket frame injection.
+- **Live tampering:** pause matching messages to edit, forward, or drop them one at a time. WebSocket interception covers both directions, and live frame injection records each successful injection once.
 - **Scope rules:** composable include and exclude rules across host, path, method, protocol, and body.
-- **Readable bodies:** decodes `gzip`, `deflate`, `br`, and `zstd` responses, formats JSON with syntax highlighting, and shows hex dumps for binary data.
-- **Triage and export:** filter, flag, sort by status or size, resend to origin, and export to `curl`, HAR 1.2, plain text, or JSON sessions.
-- **Full terminal emulator:** the left pane runs a VT100/xterm emulator so full-screen TUI targets render cleanly.
+- **Readable bodies:** decodes `gzip`, `deflate`, `br`, and `zstd` responses, formats JSON with syntax highlighting, and shows hex dumps for binary data. Press `v` in the detail view for the raw stored bytes.
+- **Triage and export:** filter, flag, sort by status or size, resend to origin, and export to `curl`, HAR 1.2, plain text, or JSON sessions. Loaded sessions appear before new traffic arrives.
+- **Cancellable jobs:** resends and Repeater attacks run in the background with visible progress, and `Ctrl+Space c` cancels them from any view.
+- **Full terminal emulator:** the left pane runs a VT100/xterm emulator so full-screen TUI targets render cleanly. Ordinary keys, including `Ctrl+A`, reach the target.
 
 ---
 
@@ -77,6 +78,39 @@ install -m755 cli-capture ~/.local/bin/
 cli-capture -version
 ```
 
+### Verify a release archive
+
+Each release archive and `checksums.txt` are subjects of a GitHub build
+provenance attestation. Before extracting an archive, verify its published
+checksum and attest both files with a current
+[GitHub CLI](https://cli.github.com/):
+
+```bash
+# Select the archive for your platform. The archive version omits the tag's `v`.
+TAG=v1.2.3
+ARCHIVE="cli-capture_${TAG#v}_linux_amd64.tar.gz"
+BASE="https://github.com/citizen-123/cli-capture/releases/download/$TAG"
+
+curl -fLO "$BASE/$ARCHIVE"
+curl -fLO "$BASE/checksums.txt"
+sha256sum --ignore-missing --check checksums.txt
+
+for SUBJECT in "$ARCHIVE" checksums.txt; do
+  gh attestation verify "$SUBJECT" \
+    --repo citizen-123/cli-capture \
+    --predicate-type https://slsa.dev/provenance/v1 \
+    --cert-identity-regex '^https://github\.com/citizen-123/cli-capture/\.github/workflows/release\.yml@refs/tags/v.+$' \
+    --cert-oidc-issuer https://token.actions.githubusercontent.com
+done
+```
+
+The checksum command confirms the archive matches the release's published
+digest. The attestation loop confirms that exact archive and the checksum file
+have SLSA provenance from this repository's `release.yml` GitHub Actions
+workflow. Both commands must succeed before using the archive. The macOS
+executable is not Apple-code-signed or notarized; do not remove its quarantine
+attribute to bypass macOS protections.
+
 ### From source
 
 ```bash
@@ -98,7 +132,15 @@ cli-capture -shell -- claude-as alt       # target is a shell alias or function
 
 Everything after `--` is the target command and its arguments. With no command, `cli-capture` starts your `$SHELL` interactively and records traffic from commands run inside it. Pass `-shell` when the target is a shell alias or function. On first run, `cli-capture` creates `~/.cli-capture/` for the local CA and runtime files.
 
-Press **`?`** at any time to open the keybinding overlay. See [Keybindings](docs/reference/keybindings.md) and [Configuration reference](docs/reference/configuration.md) for all defaults and customization options.
+Global commands start with the leader key, **`Ctrl+Space`**. Press **`Ctrl+Space ?`** from any view to open the keybinding overlay, and **`Ctrl+Space q`** to quit. See [Keybindings](docs/reference/keybindings.md) and [Configuration reference](docs/reference/configuration.md) for all defaults and customization options.
+
+### Upgrading from the `Ctrl+A` leader
+
+Earlier releases used `Ctrl+A` as the leader. The default leader is now `Ctrl+Space`, which terminals send as a NUL byte, and an ordinary `Ctrl+A` now reaches the target unchanged. To keep the old leader, pass `-leader ctrl+a` for one run or set `"keys": {"leader": "ctrl+a"}` in your configuration file. The flag overrides the file. If your terminal or multiplexer captures `Ctrl+Space`, choose another key such as `-leader ctrl+g`. See [Leader](docs/reference/configuration.md#leader-keysleader) for the accepted keys.
+
+### Removed `-last-match` flag
+
+The `-last-match` flag is gone. Excludes are always evaluated first, so the flag could only let an include override an exclude, which also decrypted hosts passed to `-no-mitm`. Remove it from scripts. Scope results are otherwise unchanged.
 
 ### Proxy and CA environment variables
 
@@ -132,7 +174,7 @@ See [How to capture a shell session, aliases, or functions](docs/how-to/capture-
 Current limits:
 
 - HTTP/2 header editing is not yet supported (body editing only).
-- Observed-only HTTP/2 responses stream without buffering.
+- Responses that are not intercepted stream through and show their body once they end.
 - The interactive editor is a text field, while binary and protobuf bodies display as hex dumps.
 - Targets that pin server certificates cannot be decrypted by a local CA.
 

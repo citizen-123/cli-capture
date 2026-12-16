@@ -24,7 +24,7 @@ func TestSniffClientHelloFragmentedAndReplayable(t *testing.T) {
 	fragmented := fragmentHandshakeRecords(t, hello, 7)
 	source := &memoryConn{input: fragmented, readChunk: 3}
 
-	serverName, replay, err := sniffClientHello(source)
+	serverName, replay, err := sniffClientHelloWithin(source, tlsHandshakeTimeout)
 	if err != nil {
 		t.Fatalf("sniff ClientHello: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestSniffClientHelloMalformedAndOversizedAreBoundedAndReplayable(t *testing
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			source := &memoryConn{input: tt.input, readChunk: 11}
-			_, replay, err := sniffClientHello(source)
+			_, replay, err := sniffClientHelloWithin(source, tlsHandshakeTimeout)
 			if err == nil {
 				t.Fatal("sniff unexpectedly accepted invalid ClientHello")
 			}
@@ -226,6 +226,90 @@ func TestTransparentTLSPassthroughReceivesOriginalClientHello(t *testing.T) {
 	flows := store.List()
 	if len(flows) != 1 || flows[0].SNI != "api.example.com" {
 		t.Fatalf("passthrough flow SNI = %q, want api.example.com", flowSNI(flows))
+	}
+}
+
+func TestTransparentRawTCPForwardsShortGreetingPromptly(t *testing.T) {
+	const timeout = time.Second
+	greeting := []byte{0x01, 0x02, 0x03}
+	reply := []byte{0x04, 0x05}
+
+	upstream, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen upstream: %v", err)
+	}
+	defer func() { _ = upstream.Close() }()
+
+	received := make(chan []byte, 1)
+	upstreamErr := make(chan error, 1)
+	go func() {
+		conn, err := upstream.Accept()
+		if err != nil {
+			upstreamErr <- err
+			return
+		}
+		defer func() { _ = conn.Close() }()
+
+		got := make([]byte, len(greeting))
+		if _, err := io.ReadFull(conn, got); err != nil {
+			upstreamErr <- err
+			return
+		}
+		if _, err := conn.Write(reply); err != nil {
+			upstreamErr <- err
+			return
+		}
+		received <- got
+	}()
+
+	authority, err := ca.LoadOrCreate(t.TempDir())
+	if err != nil {
+		t.Fatalf("create CA: %v", err)
+	}
+	store := capture.NewStore()
+	px := New(store, authority, intercept.NewEngine())
+
+	client, proxySide := net.Pipe()
+	defer func() { _ = client.Close() }()
+	handlerDone := make(chan struct{})
+	go func() {
+		px.HandleTransparent(proxySide, upstream.Addr().String())
+		close(handlerDone)
+	}()
+
+	if err := client.SetDeadline(time.Now().Add(timeout)); err != nil {
+		t.Fatalf("set client deadline: %v", err)
+	}
+	if _, err := client.Write(greeting); err != nil {
+		t.Fatalf("write greeting: %v", err)
+	}
+	gotReply := make([]byte, len(reply))
+	if _, err := io.ReadFull(client, gotReply); err != nil {
+		t.Fatalf("read upstream reply: %v", err)
+	}
+	if !bytes.Equal(gotReply, reply) {
+		t.Fatalf("reply = %x, want %x", gotReply, reply)
+	}
+	select {
+	case got := <-received:
+		if !bytes.Equal(got, greeting) {
+			t.Fatalf("upstream greeting = %x, want %x", got, greeting)
+		}
+	case err := <-upstreamErr:
+		t.Fatalf("upstream: %v", err)
+	case <-time.After(timeout):
+		t.Fatal("upstream did not receive short greeting")
+	}
+
+	_ = client.Close()
+	select {
+	case <-handlerDone:
+	case <-time.After(timeout):
+		t.Fatal("transparent raw handler did not stop")
+	}
+	flows := store.List()
+	if len(flows) != 1 || flows[0].Protocol != capture.ProtoRawTCP {
+		t.Fatalf("transparent flow = %+v, want one raw TCP flow", flows)
 	}
 }
 

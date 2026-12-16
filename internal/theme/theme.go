@@ -10,7 +10,9 @@ package theme
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 )
@@ -224,7 +226,7 @@ func Resolve(base string, colors, glyphs map[string]string, border string) (Them
 		return Theme{}, fmt.Errorf("theme: unknown theme %q (have %v)", base, Names())
 	}
 	// Sorted so a file with several bad keys always reports the same one first.
-	for _, name := range sortedKeys(colors) {
+	for _, name := range slices.Sorted(maps.Keys(colors)) {
 		p := t.field(name)
 		if p == nil {
 			return Theme{}, fmt.Errorf("theme: unknown color %q (have %v)", name, Fields())
@@ -235,7 +237,7 @@ func Resolve(base string, colors, glyphs map[string]string, border string) (Them
 		}
 		*p = v
 	}
-	for _, name := range sortedKeys(glyphs) {
+	for _, name := range slices.Sorted(maps.Keys(glyphs)) {
 		p := t.glyphField(name)
 		if p == nil {
 			return Theme{}, fmt.Errorf("theme: unknown glyph %q (have %v)", name, GlyphFields())
@@ -252,15 +254,6 @@ func Resolve(base string, colors, glyphs map[string]string, border string) (Them
 		t.Name = base
 	}
 	return t, nil
-}
-
-func sortedKeys(m map[string]string) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // Colorless returns the theme with every color stripped, keeping its name (so

@@ -1,6 +1,8 @@
 package runner
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -111,5 +113,86 @@ func TestShellCommand(t *testing.T) {
 				t.Errorf("ShellCommand(%q) = %q, want %q", tc.argv, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestProxyEnvForCredentialsDoesNotInheritPrivilegedEnvironment(t *testing.T) {
+	credentials := &UserCredentials{
+		uid:      ^uint32(0),
+		username: "target",
+		home:     "/home/target",
+	}
+	env := ProxyEnvForCredentials([]string{
+		"AWS_SECRET_ACCESS_KEY=launcher-secret",
+		"SSH_AUTH_SOCK=/run/user/0/ssh-agent",
+		"SUDO_COMMAND=cli-capture",
+		"HOME=/root",
+		"PATH=/root/bin",
+		"TERM=xterm-256color",
+		"LANG=en_US.UTF-8",
+	}, "127.0.0.1:8080", "/secure/ca.pem", "/secure/ca-bundle.pem", credentials)
+
+	for _, forbidden := range []string{"AWS_SECRET_ACCESS_KEY", "SSH_AUTH_SOCK", "SUDO_COMMAND"} {
+		if _, ok := environmentValue(env, forbidden); ok {
+			t.Errorf("credentialed target inherited %s", forbidden)
+		}
+	}
+	for key, want := range map[string]string{
+		"HOME":          "/home/target",
+		"USER":          "target",
+		"LOGNAME":       "target",
+		"PATH":          targetPath,
+		"TERM":          "xterm-256color",
+		"LANG":          "en_US.UTF-8",
+		"HTTP_PROXY":    "http://127.0.0.1:8080",
+		"SSL_CERT_FILE": "/secure/ca-bundle.pem",
+	} {
+		got, ok := environmentValue(env, key)
+		if !ok || got != want {
+			t.Errorf("%s = %q (present %t), want %q", key, got, ok, want)
+		}
+	}
+}
+
+func TestProxyEnvClearsNoProxyBypasses(t *testing.T) {
+	env := ProxyEnv([]string{
+		"NO_PROXY=localhost,127.0.0.1",
+		"no_proxy=example.com",
+	}, "127.0.0.1:8080", "/secure/ca.pem", "/secure/ca-bundle.pem")
+
+	for _, key := range []string{"NO_PROXY", "no_proxy"} {
+		if got, ok := environmentValue(env, key); !ok || got != "" {
+			t.Errorf("%s = %q (present %t), want an empty override", key, got, ok)
+		}
+	}
+}
+
+func TestProxyEnvSplitsReplacingAndExtendingTrust(t *testing.T) {
+	env := ProxyEnv(nil, "127.0.0.1:8080", "/s/ca.pem", "/s/ca-bundle.pem")
+	for key, want := range map[string]string{
+		"SSL_CERT_FILE":       "/s/ca-bundle.pem",
+		"CURL_CA_BUNDLE":      "/s/ca-bundle.pem",
+		"REQUESTS_CA_BUNDLE":  "/s/ca-bundle.pem",
+		"GIT_SSL_CAINFO":      "/s/ca-bundle.pem",
+		"NODE_EXTRA_CA_CERTS": "/s/ca.pem",
+	} {
+		if got, _ := environmentValue(env, key); got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
+	}
+}
+
+func TestTrustBundleKeepsTheUsersRoots(t *testing.T) {
+	roots := filepath.Join(t.TempDir(), "corp.pem")
+	if err := os.WriteFile(roots, []byte("CORP ROOTS"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := string(TrustBundle([]byte("MITM CA"), []string{"SSL_CERT_FILE=" + roots}))
+	if got != "MITM CA\nCORP ROOTS" {
+		t.Fatalf("bundle = %q, want the CA then the user's roots", got)
+	}
+	missing := []string{"SSL_CERT_FILE=" + filepath.Join(t.TempDir(), "none.pem")}
+	if got := string(TrustBundle([]byte("MITM CA"), missing)); got != "MITM CA" {
+		t.Fatalf("bundle with unreadable roots = %q, want the CA alone", got)
 	}
 }

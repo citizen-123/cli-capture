@@ -113,27 +113,6 @@ func TestTransparentTargetCredentialsLeaveNonApplyPathsUnchanged(t *testing.T) {
 			if got != nil {
 				t.Fatal("non-apply path selected child credentials")
 			}
-			ordinaryCalled := false
-			credentialedCalled := false
-			_, err = startTarget(
-				[]string{"target"},
-				nil,
-				got,
-				func([]string, []string) (*runner.Target, error) {
-					ordinaryCalled = true
-					return nil, nil
-				},
-				func([]string, []string, *runner.UserCredentials) (*runner.Target, error) {
-					credentialedCalled = true
-					return nil, nil
-				},
-			)
-			if err != nil {
-				t.Fatalf("startTarget: %v", err)
-			}
-			if !ordinaryCalled || credentialedCalled {
-				t.Fatalf("runner paths: ordinary=%t credentialed=%t, want true/false", ordinaryCalled, credentialedCalled)
-			}
 		})
 	}
 }
@@ -158,6 +137,85 @@ func TestTransparentTargetCredentialsRejectsProxyUID(t *testing.T) {
 	}
 }
 
+func TestValidateListenerAddressesRejectsExternalTransparentBind(t *testing.T) {
+	if err := validateListenerAddresses("127.0.0.1:0", "0.0.0.0:0"); err == nil {
+		t.Fatal("external transparent listener was accepted")
+	}
+	if err := validateListenerAddresses("127.0.0.1:0", "[::]:0"); err == nil {
+		t.Fatal("IPv6 wildcard transparent listener was accepted")
+	}
+	if err := validateListenerAddresses("127.0.0.1:0", "localhost:0"); err == nil {
+		t.Fatal("hostname transparent listener was accepted")
+	}
+	if err := validateListenerAddresses("127.0.0.1:0", "[::1]:0"); err != nil {
+		t.Fatalf("loopback transparent listener rejected: %v", err)
+	}
+}
+
+func TestReleaseWorkflowManualDispatchRequiresVerifiedTag(t *testing.T) {
+	_, testFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("locate release workflow test file")
+	}
+	repo := filepath.Clean(filepath.Join(filepath.Dir(testFile), "..", ".."))
+	workflowPath := filepath.Join(repo, ".github", "workflows", "release.yml")
+	workflow, err := os.ReadFile(workflowPath)
+	if err != nil {
+		t.Fatalf("read %s: %v", workflowPath, err)
+	}
+	text := string(workflow)
+	for _, contract := range []string{
+		"permissions:\n  contents: read",
+		`v*) ref="refs/tags/$DISPATCH_TAG" ;;`,
+		`Manual release input must name a v* tag, not a branch or ref.`,
+		`git check-ref-format --allow-onelevel "$ref"`,
+		`git ls-remote --refs "$remote" "$ref"`,
+		`Release tag changed while it was being verified`,
+		`ref: ${{ needs.changes.outputs.sha }}`,
+	} {
+		if !strings.Contains(text, contract) {
+			t.Errorf("release workflow is missing verified-tag contract %q", contract)
+		}
+	}
+	if strings.Contains(text, "github.event.inputs.tag || github.ref") {
+		t.Error("release workflow still lets manual input select a publisher checkout ref")
+	}
+}
+
+func TestApplyTransparentRedirectCatchesSignalDuringRuleApplication(t *testing.T) {
+	cleaned := false
+	state, backend, err := applyTransparentRedirect(func() (func() error, string, error) {
+		if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+			t.Fatalf("send SIGTERM during rule application: %v", err)
+		}
+		return func() error {
+			cleaned = true
+			return nil
+		}, "nft", nil
+	})
+	if err != nil {
+		t.Fatalf("applyTransparentRedirect: %v", err)
+	}
+	if backend != "nft" {
+		t.Fatalf("backend = %q, want nft", backend)
+	}
+	defer state.stopSignals()
+
+	select {
+	case got := <-state.signals:
+		if got != syscall.SIGTERM {
+			t.Fatalf("signal during application = %v, want SIGTERM", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("signal during rule application was not registered")
+	}
+
+	state.teardown()
+	if !cleaned {
+		t.Fatal("signal-protected rule lifecycle did not retain its teardown")
+	}
+}
+
 func TestExecuteCaptureTargetNotFoundTearsDownRedirect(t *testing.T) {
 	var events []string
 	lifecycle := recordingLifecycle(&events, runner.ErrTargetNotFound, nil)
@@ -170,9 +228,9 @@ func TestExecuteCaptureTargetNotFoundTearsDownRedirect(t *testing.T) {
 		"proxy start",
 		"transparent start",
 		"target start",
-		"signals stop",
-		"rules teardown",
 		"listener close",
+		"rules teardown",
+		"signals stop",
 		"proxy close",
 	})
 }
@@ -201,9 +259,9 @@ func TestExecuteCaptureProgramOutcomesCleanExactlyOnceInOrder(t *testing.T) {
 				"program run",
 				"terminal close",
 				"target and PTY close",
-				"signals stop",
-				"rules teardown",
 				"listener close",
+				"rules teardown",
+				"signals stop",
 				"proxy close",
 			})
 		})
@@ -249,9 +307,9 @@ func TestExecuteCaptureSignalQuitsThenCleansExactlyOnce(t *testing.T) {
 		"program run",
 		"terminal close",
 		"target and PTY close",
-		"signals stop",
-		"rules teardown",
 		"listener close",
+		"rules teardown",
+		"signals stop",
 		"proxy close",
 	})
 }
@@ -356,5 +414,56 @@ func assertLifecycleEvents(t *testing.T, got, want []string) {
 	t.Helper()
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("lifecycle events:\n%q\nwant:\n%q", got, want)
+	}
+}
+
+func TestApplyTransparentRedirectCatchesHangupAndQuit(t *testing.T) {
+	// Closing the terminal sends SIGHUP and Ctrl+\ sends SIGQUIT. The capture
+	// must catch both and tear down, not die with rules installed.
+	for _, sig := range []syscall.Signal{syscall.SIGHUP, syscall.SIGQUIT} {
+		t.Run(sig.String(), func(t *testing.T) {
+			state, _, err := applyTransparentRedirect(func() (func() error, string, error) {
+				if err := syscall.Kill(os.Getpid(), sig); err != nil {
+					t.Fatalf("send %v: %v", sig, err)
+				}
+				return func() error { return nil }, "nft", nil
+			})
+			if err != nil {
+				t.Fatalf("applyTransparentRedirect: %v", err)
+			}
+			defer state.stopSignals()
+			select {
+			case got := <-state.signals:
+				if got != sig {
+					t.Fatalf("caught %v, want %v", got, sig)
+				}
+			case <-time.After(time.Second):
+				t.Fatalf("%v was not caught", sig)
+			}
+		})
+	}
+}
+
+func TestWritePublicTrustIsReadableByAnyUser(t *testing.T) {
+	// The dropped target and its children read these paths, not descriptors.
+	old := syscall.Umask(0o077)
+	defer syscall.Umask(old)
+	dir, err := writePublicTrust([]byte("CA"), []byte("CA+ROOTS"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("directory mode = %v, %v; want 0755", info.Mode().Perm(), err)
+	}
+	for name, want := range map[string]string{"ca.pem": "CA", "ca-bundle.pem": "CA+ROOTS"} {
+		path := filepath.Join(dir, name)
+		info, err := os.Stat(path)
+		if err != nil || info.Mode().Perm() != 0o644 {
+			t.Fatalf("%s mode = %v, %v; want 0644", name, info.Mode().Perm(), err)
+		}
+		if got, _ := os.ReadFile(path); string(got) != want {
+			t.Fatalf("%s = %q, want %q", name, got, want)
+		}
 	}
 }

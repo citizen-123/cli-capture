@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"testing"
 	"time"
 
@@ -49,6 +50,7 @@ func TestGzipResponseDecoded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, _ = io.Copy(io.Discard, resp.Body)
 	_ = resp.Body.Close()
 
 	flows := waitForFlows(store, 1, time.Second)
@@ -121,10 +123,14 @@ func TestPlainHTTPCapture(t *testing.T) {
 	}
 }
 
+// waitForFlows waits for n flows that have finished. A streamed response
+// shows its headers first and its body only when the flow completes.
 func waitForFlows(s *capture.Store, n int, d time.Duration) []*capture.Flow {
 	deadline := time.Now().Add(d)
 	for time.Now().Before(deadline) {
-		if fs := s.List(); len(fs) >= n {
+		if fs := s.List(); len(fs) >= n && !slices.ContainsFunc(fs, func(f *capture.Flow) bool {
+			return f.Status == capture.StatusActive
+		}) {
 			return fs
 		}
 		time.Sleep(5 * time.Millisecond)

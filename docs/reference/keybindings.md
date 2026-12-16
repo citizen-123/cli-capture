@@ -1,27 +1,33 @@
 # Keybindings
 
-Default keyboard bindings, vim-style traffic motions, `:` command-line commands, mouse controls, and status bar indicators for `cli-capture`.
+Default keyboard bindings, vim-style traffic motions, `:` command-line commands, mouse controls, and status area indicators for `cli-capture`.
 
-All bindings below are defaults generated into the `?` help overlay from the active keymap.
+All bindings below are defaults. The help overlay (`Ctrl+Space ?` from any view, or plain `?` in the traffic list) and the footer hints are generated from the effective keymap, so they show your configured keys.
 
 ![Help overlay](../img/13-help-overlay.png)
 
 ## Global leader bindings
 
-Prefix every global command with the leader key (`Ctrl+A` by default). All other keystrokes in the left terminal pane pass directly to the target process.
+Prefix every global command with the leader key, `Ctrl+Space` by default. Terminals send `Ctrl+Space` as a NUL byte. The leader works in every view, including editors, prompts, the Repeater, and help. All other keystrokes in the left terminal pane, including `Ctrl+A`, pass directly to the target process. To change the leader, see [Leader](configuration.md#leader-keysleader).
+
+- `Esc` after the leader cancels the pending command.
+- An unknown command key after the leader reports an error and does not reach the target or change a draft.
+- Pane switches and the help overlay keep editor drafts and focus.
 
 | Key after leader | Action |
 |---|---|
 | `w` | Switch focus between terminal and traffic panes. |
-| `<` / `>` | Shrink or grow the left terminal pane. |
+| `<` / `>` (or `,` / `.`) | Shrink or grow the left terminal pane. |
 | `i` / `r` | Toggle request or response interception. |
+| `p` | Inspect the active held message, or return to the previous view. |
+| `c` | Cancel the active resend or Repeater job. |
 | `s` | Save the session to `session.json`. |
 | `h` | Export the session to `capture.har`. |
 | `f` | Export flagged flows to `flagged.txt`. |
 | `m` | Toggle mouse capture (disabling restores native terminal text selection). |
 | `?` | Toggle the help overlay. |
 | `q` | Quit `cli-capture`. |
-| `Ctrl+A` | Send a literal `Ctrl+A` to the target process. |
+| `Ctrl+Space` | Send a literal NUL byte to the target process. Works only when the terminal pane has focus. |
 
 ## Traffic pane bindings
 
@@ -38,8 +44,8 @@ Keys in the right traffic pane don't require a leader prefix.
 | `}` / `{` | Jump to the next or previous host group. |
 | `enter` | Open the detail view for the selected flow. |
 | `i` / `r` | Toggle request or response interception. |
-| `e` / `f` / `d` | On a `PAUSED` flow: edit, forward unchanged, or drop. |
-| `x` | Resend the selected flow to its origin. |
+| `e` / `f` / `d` | Edit, forward unchanged, or drop the active held message. This can differ from the selected row. |
+| `x` | Start a background resend of the selected flow to its origin. |
 | `R` | Open the selected flow in the Repeater. |
 | `c` | Export the selected flow as `flow-<id>.curl`. |
 | `n` / `N` | Inject a WebSocket frame (client to server / server to client). |
@@ -60,7 +66,7 @@ Host groups for `}` and `{` match TLS SNI when present and otherwise the request
 
 ## Command line (`:`)
 
-Pressing `:` (or the key bound to `flow.command`) opens the command prompt. Press `Enter` to execute, `Esc` to cancel, or `Ctrl+Q` to quit. Commands remain available even when equivalent keybindings are unbound.
+Pressing `:` (or the key bound to `flow.command`) opens the command prompt. Press `Enter` to execute, `Esc` to cancel, or `Ctrl+Q` to quit. Leader commands remain available in the prompt. Unknown commands report an error in the status area. Commands remain available even when equivalent keybindings are unbound.
 
 ```text
 :filter /v1/users
@@ -76,33 +82,48 @@ Pressing `:` (or the key bound to `flow.command`) opens the command prompt. Pres
 | `:flagged` | `:only` | Toggles flagged-only view (same as `F`). |
 | `:curl` | `:y` | Writes the selected flow to `flow-<id>.curl`. |
 | `:resend` | `:x` | Resends the selected flow to its origin. |
+| `:cancel` | none | Cancels the active resend or Repeater job. |
 | `:flag` | none | Toggles the flag on the selected flow. |
 | `:w` | `:write`, `:save` | Saves the session to `session.json`. |
 | `:help` | `:h` | Opens the help overlay. |
 | `:q` | `:quit` | Quits `cli-capture`. |
 
-Command aliases apply only after `:` and differ from plain traffic-pane keys (`f` in the traffic pane forwards a `PAUSED` flow, while `:f` sets a filter).
+Command aliases apply only after `:` and differ from plain traffic-pane keys (`f` in the traffic pane forwards the held message, while `:f` sets a filter).
 
 ## Detail, editor, and Repeater bindings
 
 | Context | Key | Action |
 |---|---|---|
-| Detail (`enter`) | `j` / `k` | Scroll content. |
+| Detail (`enter`) | `j` / `k`, arrows, page keys, mouse wheel | Scroll content. |
+| Detail (`enter`) | `v` | Switch between expanded and raw stored display. |
 | Detail (`enter`) | `s` | Save the viewed flow to `flow-<id>.txt`. |
 | Detail (`enter`) | `esc` / `q` | Return to the traffic list. |
-| Editor (`e`) | `Ctrl+S` | Forward the edited bytes. |
-| Editor (`e`) | `Ctrl+L` | Recalculate `Content-Length` to match the body. |
-| Editor (`e`) | `esc` | Cancel editing and keep the flow paused. |
+| Editor (`e`) | `Ctrl+S` | Forward the edited message. |
+| Editor (`e`) | `Ctrl+L` | Repair HTTP/1 `Content-Length` from the body byte count. |
+| Editor (`e`) | `Ctrl+R` | Replace a preserved body with text. |
+| Editor (`e`) | `esc` | Close the editor and leave the message held. |
+| Editor (`e`) | `Ctrl+Q` | Quit `cli-capture`. |
 | Repeater (`R`) | `Tab` | Cycle focus: request, payloads, response. |
 | Repeater (`R`) | `Ctrl+O` | Cycle attack mode. |
-| Repeater (`R`) | `Ctrl+S` | Send single request or run the attack. |
-| Repeater (`R`) | `esc` | Close the Repeater. |
+| Repeater (`R`) | `Ctrl+S` | Start one request or an attack job. |
+| Repeater (`R`) | `Ctrl+R` | Replace a preserved request body with text. |
+| Repeater (`R`) | `esc` | Close the Repeater without canceling its job. |
+| Repeater (`R`) | `Ctrl+Q` | Quit `cli-capture`. |
 
-## Mouse and status bar
+The detail view wraps its content again after a resize and keeps its scroll position, including a view anchored at the bottom. A notice marks content that the preview abbreviates. Session JSON keeps the complete stored bytes.
+
+## Mouse and status area
 
 With mouse capture enabled (default), clicking switches pane focus and selects flows. Clicking an already-selected flow opens its detail view, and scrolling moves the traffic list or hosted terminal.
 
-The bottom status bar displays the interception chip on the left (`monitor` when disarmed, or `req:on`/`req:off` and `resp:on`/`resp:off` when armed) and the outcome of the last action on the right.
+The bottom status area shows keyboard focus, the interception chip (`monitor` when disarmed, or `req:on`/`req:off` and `resp:on`/`resp:off` when armed), the help key, and the outcome of the last action. Extra rows appear when needed:
+
+- The **held-message row** shows the held flow, its direction, and the number of queued pauses. Its flow can differ from the selected traffic row.
+- The **job row** shows resend or Repeater progress and cancellation, even outside the Repeater.
+
+At narrow widths, the status and byte-count columns take priority over request text. Below 60 columns or 16 rows, `cli-capture` shows a resize notice instead of the panes.
+
+![Narrow detail with bottom anchor](../img/18-detail-narrow-bottom.png)
 
 ## See also
 

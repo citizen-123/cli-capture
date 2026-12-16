@@ -1,67 +1,167 @@
 package transparent
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
-	"os/exec"
+	"fmt"
+	"os"
+	"slices"
 	"strconv"
 	"strings"
 )
 
+const ruleNamespacePrefix = "cli_capture_"
+
+// RuleNamespace names all firewall objects owned by one transparent-listener
+// instance. The random suffix keeps concurrently running instances from
+// claiming or tearing down each other's rules.
+type RuleNamespace string
+
+// NewRuleNamespace creates a nftables-table / iptables-chain name that is safe
+// for both backends and unique for the lifetime of a listener.
+func NewRuleNamespace() (RuleNamespace, error) {
+	var suffix [8]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		return "", fmt.Errorf("transparent: generate firewall rule namespace: %w", err)
+	}
+	return RuleNamespace(ruleNamespacePrefix + hex.EncodeToString(suffix[:])), nil
+}
+
 // NFTRedirect returns the nftables commands (each an argv without the leading
-// "nft") that redirect uid's TCP 80/443 traffic to proxyPort. A dedicated
-// cli_capture table keeps teardown scoped. Requires network-admin privileges.
-func NFTRedirect(proxyPort, uid int) [][]string {
+// "nft") that redirect uid's TCP 80/443 traffic to proxyPort across IPv4 and
+// IPv6. The namespace is owned by this listener alone. ApplyRedirect rolls this
+// full plan back if any command fails.
+func NFTRedirect(namespace RuleNamespace, proxyPort, uid int) [][]string {
+	return append(
+		nftIPRedirect(namespace, proxyPort, uid),
+		nftIP6Redirect(namespace, proxyPort, uid)...,
+	)
+}
+
+func nftIPRedirect(namespace RuleNamespace, proxyPort, uid int) [][]string {
+	return nftFamilyRedirect("ip", namespace, proxyPort, uid)
+}
+
+func nftIP6Redirect(namespace RuleNamespace, proxyPort, uid int) [][]string {
+	return nftFamilyRedirect("ip6", namespace, proxyPort, uid)
+}
+
+func nftFamilyRedirect(family string, namespace RuleNamespace, proxyPort, uid int) [][]string {
+	table := string(namespace)
 	return [][]string{
-		{"add", "table", "ip", "cli_capture"},
-		{"add", "chain", "ip", "cli_capture", "output", "{", "type", "nat", "hook", "output", "priority", "-100", ";", "}"},
-		{"add", "rule", "ip", "cli_capture", "output", "meta", "skuid", strconv.Itoa(uid),
+		{"add", "table", family, table},
+		{"add", "chain", family, table, "output", "{", "type", "nat", "hook", "output", "priority", "-100", ";", "}"},
+		{"add", "rule", family, table, "output", "meta", "skuid", strconv.Itoa(uid),
 			"tcp", "dport", "{", "80", ",", "443", "}", "redirect", "to", ":" + strconv.Itoa(proxyPort)},
 	}
 }
 
-// NFTFlush removes the rules NFTRedirect installed.
-func NFTFlush() [][]string {
-	return [][]string{{"delete", "table", "ip", "cli_capture"}}
+// NFTFlush removes only the IPv4 and IPv6 rules owned by namespace.
+func NFTFlush(namespace RuleNamespace) [][]string {
+	return append(nftIP6Flush(namespace), nftIPFlush(namespace)...)
 }
 
-// IPTablesRedirect is the legacy-iptables equivalent of NFTRedirect. It uses a
-// dedicated cli_capture chain in the nat table so teardown is exact.
-func IPTablesRedirect(proxyPort, uid int) [][]string {
+func nftIPFlush(namespace RuleNamespace) [][]string {
+	return [][]string{{"delete", "table", "ip", string(namespace)}}
+}
+
+func nftIP6Flush(namespace RuleNamespace) [][]string {
+	return [][]string{{"delete", "table", "ip6", string(namespace)}}
+}
+
+// IPTablesRedirect is the legacy-iptables equivalent of NFTRedirect. It uses
+// namespace as its dedicated nat-table chain so teardown is exact.
+func IPTablesRedirect(namespace RuleNamespace, proxyPort, uid int) [][]string {
+	chain := string(namespace)
 	return [][]string{
-		{"-t", "nat", "-N", "cli_capture"},
-		{"-t", "nat", "-A", "cli_capture", "-p", "tcp", "-m", "owner", "--uid-owner", strconv.Itoa(uid),
+		{"-t", "nat", "-N", chain},
+		{"-t", "nat", "-A", chain, "-p", "tcp", "-m", "owner", "--uid-owner", strconv.Itoa(uid),
 			"-m", "multiport", "--dports", "80,443", "-j", "REDIRECT", "--to-ports", strconv.Itoa(proxyPort)},
-		{"-t", "nat", "-A", "OUTPUT", "-j", "cli_capture"},
+		{"-t", "nat", "-A", "OUTPUT", "-j", chain},
 	}
 }
 
-// IPTablesFlush removes the rules IPTablesRedirect installed.
-func IPTablesFlush() [][]string {
+// IPTablesFlush removes only the rules owned by namespace.
+func IPTablesFlush(namespace RuleNamespace) [][]string {
+	chain := string(namespace)
 	return [][]string{
-		{"-t", "nat", "-D", "OUTPUT", "-j", "cli_capture"},
-		{"-t", "nat", "-F", "cli_capture"},
-		{"-t", "nat", "-X", "cli_capture"},
+		{"-t", "nat", "-D", "OUTPUT", "-j", chain},
+		{"-t", "nat", "-F", chain},
+		{"-t", "nat", "-X", chain},
 	}
 }
 
-// Backend is a firewall tool (nft or iptables) plus its rule builders, so the
-// apply/log code is written once against whichever is available.
+// Backend is a firewall tool (nft or iptables) plus its rule builders. Legacy
+// iptables backends also specify an ip6tables companion; automatic application
+// refuses a legacy backend without one rather than bypassing IPv6.
 type Backend struct {
-	Bin      string
-	Redirect func(proxyPort, uid int) [][]string
-	Flush    func() [][]string
+	Bin          string
+	Redirect     func(namespace RuleNamespace, proxyPort, uid int) [][]string
+	Flush        func(namespace RuleNamespace) [][]string
+	IPv6Bin      string
+	IPv6Redirect func(namespace RuleNamespace, proxyPort, uid int) [][]string
+	IPv6Flush    func(namespace RuleNamespace) [][]string
 }
 
-// DetectBackend selects nftables when available and falls back to iptables.
-// It returns an error if neither binary is on PATH.
+// trustedBackends enumerates only system-managed absolute binary paths. Rule
+// application runs with the network administration capability, so resolving a tool through the
+// launcher's PATH would let an untrusted environment choose a root command.
+var trustedBackends = func() []Backend {
+	dirs := []string{"/usr/sbin/", "/usr/bin/", "/sbin/", "/bin/"}
+	var out []Backend
+	for _, dir := range dirs {
+		out = append(out, Backend{
+			Bin: dir + "nft", Redirect: nftIPRedirect, Flush: nftIPFlush,
+			IPv6Bin: dir + "nft", IPv6Redirect: nftIP6Redirect, IPv6Flush: nftIP6Flush,
+		})
+	}
+	for _, dir := range dirs {
+		out = append(out, Backend{
+			Bin: dir + "iptables", Redirect: IPTablesRedirect, Flush: IPTablesFlush,
+			IPv6Bin: dir + "ip6tables", IPv6Redirect: IPTablesRedirect, IPv6Flush: IPTablesFlush,
+		})
+	}
+	return out
+}()
+
+// DetectBackend prefers nftables, falls back to paired iptables/ip6tables, and
+// never consults PATH. Every returned command is a fixed absolute path under a
+// trusted system directory. An iptables binary without ip6tables is intentionally unusable:
+// applying only its IPv4 rules would silently leave IPv6 outside the proxy.
 func DetectBackend() (Backend, error) {
-	if _, err := exec.LookPath("nft"); err == nil {
-		return Backend{Bin: "nft", Redirect: NFTRedirect, Flush: NFTFlush}, nil
+	return detectBackend(trustedBackends, os.Stat)
+}
+
+func detectBackend(candidates []Backend, stat func(string) (os.FileInfo, error)) (Backend, error) {
+	for _, candidate := range candidates {
+		if !executable(candidate.Bin, stat) {
+			continue
+		}
+		if candidate.IPv6Bin != "" && !executable(candidate.IPv6Bin, stat) {
+			continue
+		}
+		return candidate, nil
 	}
-	if _, err := exec.LookPath("iptables"); err == nil {
-		return Backend{Bin: "iptables", Redirect: IPTablesRedirect, Flush: IPTablesFlush}, nil
+	return Backend{}, errors.New("transparent: neither nft nor paired iptables/ip6tables found in trusted system directories")
+}
+
+func executable(path string, stat func(string) (os.FileInfo, error)) bool {
+	info, err := stat(path)
+	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0
+}
+
+// staleNamespaces lists the rule namespaces another cli-capture run left in
+// the listing of `nft list tables` or `iptables -t nat -S`. A run killed
+// before its teardown leaves its rules behind.
+func staleNamespaces(listing string) []string {
+	var out []string
+	for _, field := range strings.Fields(listing) {
+		if strings.HasPrefix(field, ruleNamespacePrefix) && !slices.Contains(out, field) {
+			out = append(out, field)
+		}
 	}
-	return Backend{}, errors.New("transparent: neither nft nor iptables found on PATH")
+	return out
 }
 
 // Shell renders argv command lists as copy-pasteable "<bin> …" lines for logging.

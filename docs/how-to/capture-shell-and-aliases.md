@@ -40,6 +40,17 @@ Statically linked binaries and raw-socket clients ignore `HTTP_PROXY`. On Linux 
 
 3. Verify flows appear in the traffic pane and confirm redirect rules are cleaned up on exit.
 
+A run killed with `kill -9` or by the out-of-memory killer leaves its rules in place. The next run logs each leftover `cli_capture_*` name. With no other run active, remove them:
+
+```bash
+sudo nft delete table ip cli_capture_<hex>
+sudo nft delete table ip6 cli_capture_<hex>
+# or, with iptables (repeat with ip6tables):
+sudo iptables -t nat -D OUTPUT -j cli_capture_<hex>
+sudo iptables -t nat -F cli_capture_<hex>
+sudo iptables -t nat -X cli_capture_<hex>
+```
+
 ## Diagnose missing traffic
 
 1. Inspect `~/.cli-capture/cli-capture.log` for the proxy listen address, effective scope and MITM policy, and any startup errors.

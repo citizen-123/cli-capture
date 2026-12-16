@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"encoding/binary"
 	"io"
+	"strings"
 	"testing"
+
+	"github.com/citizen-123/cli-capture/internal/capture"
 )
 
 // frameGRPC builds a gRPC length-prefixed message.
@@ -140,5 +143,100 @@ func TestProtoFieldSummary(t *testing.T) {
 	want := "#1(len) #2(varint)"
 	if got != want {
 		t.Errorf("ProtoFieldSummary = %q, want %q", got, want)
+	}
+}
+
+func TestProtoFieldSummaryRejectsOverflowingLength(t *testing.T) {
+	// field #1, length-delimited, then a uint64 length that cannot fit in the
+	// remaining input and would make the previous int arithmetic overflow.
+	malformed := []byte{0x0A, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F}
+	if got := ProtoFieldSummary(malformed); got != "" {
+		t.Fatalf("ProtoFieldSummary(%x) = %q, want empty summary", malformed, got)
+	}
+}
+
+func TestGRPCTamperReaderRejectsInvalidCompressionFlag(t *testing.T) {
+	wire := []byte{2, 0, 0, 0, 0}
+	out, err := io.ReadAll(NewGRPCTamperReader(bytes.NewReader(wire), func(GRPCMessage) ([]byte, bool) {
+		t.Fatal("transform received an invalid frame")
+		return nil, false
+	}))
+	if err == nil {
+		t.Fatal("invalid compression flag was normalized and forwarded")
+	}
+	if len(out) != 0 {
+		t.Fatalf("invalid frame was partially forwarded: %x", out)
+	}
+}
+
+func TestGRPCObserversRejectIncompleteOversizedFrameWithoutRetention(t *testing.T) {
+	wire := []byte{0, 0, 0, 0, 0}
+	binary.BigEndian.PutUint32(wire[1:], uint32(capture.MaxFrameBytes+1))
+
+	var observed int
+	var rejected error
+	reader := NewGRPCFramerWithError(bytes.NewReader(wire), func(GRPCMessage) {
+		observed++
+	}, func(err error) {
+		rejected = err
+	})
+	if _, err := io.ReadAll(reader); err != nil {
+		t.Fatalf("pass-through observer changed stream outcome: %v", err)
+	}
+	if observed != 0 {
+		t.Fatalf("observed %d messages from an incomplete oversized frame", observed)
+	}
+	if rejected == nil {
+		t.Fatal("oversized declared frame was not rejected")
+	}
+
+	_, err := io.ReadAll(NewGRPCTamperReader(bytes.NewReader(wire), func(GRPCMessage) ([]byte, bool) {
+		t.Fatal("transform received an oversized frame")
+		return nil, false
+	}))
+	if err == nil {
+		t.Fatal("tamper reader accepted an incomplete oversized frame")
+	}
+}
+
+func TestGRPCTamperReaderTurnsAHookPanicIntoAnError(t *testing.T) {
+	var wire bytes.Buffer
+	if err := writeGRPCFrame(&wire, GRPCMessage{Data: []byte("x")}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := io.ReadAll(NewGRPCTamperReader(&wire, func(GRPCMessage) ([]byte, bool) {
+		panic("hook bug")
+	}))
+	if err == nil || !strings.Contains(err.Error(), "hook bug") {
+		t.Fatalf("read error = %v, want the hook panic as an error", err)
+	}
+}
+
+func TestGRPCTamperReaderRelaysOversizedMessagesUnchanged(t *testing.T) {
+	// writeGRPCFrame refuses oversized messages, so frame this one by hand.
+	var wire bytes.Buffer
+	big := GRPCMessage{Data: bytes.Repeat([]byte("b"), capture.MaxFrameBytes+1)}
+	header := []byte{0, 0, 0, 0, 0}
+	binary.BigEndian.PutUint32(header[1:], uint32(len(big.Data)))
+	wire.Write(header)
+	wire.Write(big.Data)
+	if err := writeGRPCFrame(&wire, GRPCMessage{Data: []byte("small")}); err != nil {
+		t.Fatal(err)
+	}
+	original := append([]byte(nil), wire.Bytes()...)
+
+	out, err := io.ReadAll(NewGRPCTamperReader(&wire, func(m GRPCMessage) ([]byte, bool) {
+		if string(m.Data) != "small" {
+			t.Fatalf("transform received a %d-byte message", len(m.Data))
+		}
+		return []byte("SMALL"), false
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := append(original[:5+len(big.Data)], 0, 0, 0, 0, 5)
+	want = append(want, "SMALL"...)
+	if !bytes.Equal(out, want) {
+		t.Fatal("oversized message was not relayed unchanged ahead of the edited one")
 	}
 }

@@ -2,13 +2,15 @@ package protocol
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httputil"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/citizen-123/cli-capture/internal/capture"
@@ -20,38 +22,90 @@ import (
 type wsSession struct {
 	client, server *bufio.ReadWriter
 	cmu, smu       sync.Mutex
+	flow           *capture.Flow
+	touch          func()
+	closes         atomic.Int32 // Close frames forwarded, one per direction
+	cfrag, sfrag   bool         // a fragmented message toward that peer is unfinished; guarded by its mutex
 }
 
-func (s *wsSession) writeToClient(b []byte) error {
-	s.cmu.Lock()
-	defer s.cmu.Unlock()
-	if _, err := s.client.Write(b); err != nil {
-		return err
-	}
-	return s.client.Flush()
-}
+var errWSMidMessage = errors.New("cannot start a WebSocket message inside a fragmented one")
 
-func (s *wsSession) writeToServer(b []byte) error {
-	s.smu.Lock()
-	defer s.smu.Unlock()
-	if _, err := s.server.Write(b); err != nil {
-		return err
+// writeFrame records a delivered data frame before releasing its destination's
+// write lock. Notifications run afterward so observers can safely inject. A
+// frame too large to parse passes its payload as wire, which is copied after b.
+func (s *wsSession) writeFrame(dir capture.Direction, b []byte, wire io.Reader, wireLen uint64, msg *capture.Message) error {
+	dst, mu, frag := s.server, &s.smu, &s.sfrag
+	if dir == capture.ServerToClient {
+		dst, mu, frag = s.client, &s.cmu, &s.cfrag
 	}
-	return s.server.Flush()
+	mu.Lock()
+	// RFC 6455 allows only control frames between the fragments of a message.
+	opcode, fin := b[0]&0x0f, b[0]&0x80 != 0
+	if *frag && (opcode == opText || opcode == opBinary) {
+		mu.Unlock()
+		return errWSMidMessage
+	}
+	if !isWSControl(opcode) {
+		*frag = !fin
+	}
+	n, err := dst.Write(b)
+	if err == nil && n != len(b) {
+		err = io.ErrShortWrite
+	}
+	if err == nil && wire != nil {
+		var copied int64
+		copied, err = io.Copy(dst, wire)
+		if err == nil && uint64(copied) != wireLen {
+			err = io.ErrUnexpectedEOF
+		}
+	}
+	if err == nil {
+		err = dst.Flush()
+	}
+	if err == nil && msg != nil {
+		s.flow.AddMessage(msg)
+	}
+	mu.Unlock()
+	if err == nil && msg != nil && s.touch != nil {
+		s.touch()
+	}
+	return err
 }
 
 // Inject writes a new frame into the live session. Client→server frames are
 // masked like a real client's frames, while server→client frames are unmasked.
 func (s *wsSession) Inject(dir capture.Direction, opcode byte, payload []byte) error {
-	fr := &wsFrame{Fin: true, Opcode: opcode, Payload: payload}
+	if len(payload) > capture.MaxFrameBytes {
+		return fmt.Errorf("WebSocket frame exceeds %d-byte limit", capture.MaxFrameBytes)
+	}
+	if !validWSOpcode(opcode) || opcode == opContinuation {
+		return fmt.Errorf("invalid injectable WebSocket opcode %#x", opcode)
+	}
+	if isWSControl(opcode) && len(payload) > 125 {
+		return fmt.Errorf("oversized injectable WebSocket control frame")
+	}
+	// Copy the payload so the caller cannot change the captured frame later.
+	fr := &wsFrame{Fin: true, Opcode: opcode, Payload: bytes.Clone(payload)}
 	if dir == capture.ClientToServer {
 		fr.Masked = true
 		if _, err := rand.Read(fr.MaskKey[:]); err != nil {
 			return err
 		}
-		return s.writeToServer(fr.encode())
 	}
-	return s.writeToClient(fr.encode())
+	msg := wsMessage(dir, opcode, fr.Payload)
+	msg.Meta["injected"] = "true"
+	return s.writeFrame(dir, fr.encode(), nil, 0, msg)
+}
+
+func wsMessage(dir capture.Direction, opcode byte, payload []byte) *capture.Message {
+	return &capture.Message{
+		Direction: dir,
+		Timestamp: time.Now(),
+		Summary:   dir.String() + " ws:" + wsOpcodeName(opcode) + " " + humanBytes(len(payload)),
+		Body:      payload,
+		Raw:       payload,
+		Meta:      map[string]string{"opcode": wsOpcodeName(opcode)},
+	}
 }
 
 // isWebSocketUpgrade reports whether an HTTP request is a WebSocket handshake.
@@ -85,7 +139,10 @@ func handleWebSocket(
 	touch func(),
 	closeUpgradeConnections func(),
 ) error {
-	f.Protocol = capture.ProtoWebSocket
+	f.Mutate(func() {
+		f.Protocol = capture.ProtoWebSocket
+	})
+	defer cancelPendingPauses(tamper, f)
 	touch()
 
 	// Refuse compression so frames remain plaintext, readable, and editable.
@@ -99,119 +156,124 @@ func handleWebSocket(
 		return err
 	}
 
-	statusLine, err := server.ReadString('\n')
+	handshake, err := boundedHTTP1Head(server.Reader)
 	if err != nil {
 		return failHTTP1Response(f, err, touch)
 	}
+	statusLine := string(handshake[:bytes.IndexByte(handshake, '\n')+1])
 	if parseStatusCode(statusLine) != http.StatusSwitchingProtocols {
-		return relayWebSocketRejection(f, req, statusLine, server, client, touch)
+		return relayWebSocketRejection(f, req, handshake, server, client, touch)
 	}
-	if err := relaySwitchingProtocols(statusLine, server, client); err != nil {
-		return failHTTP1Response(f, err, touch)
-	}
-
-	session := &wsSession{client: client, server: server}
-	// Register the live session for frame injection if the tamper supports it.
-	if reg, ok := tamper.(capture.SessionRegistrar); ok {
-		reg.RegisterSession(f.ID, session)
-		defer reg.UnregisterSession(f.ID)
-	}
-
-	done := make(chan struct{}, 2)
-	go func() {
-		pumpWS(session, client, f, capture.ClientToServer, tamper, touch)
-		done <- struct{}{}
-	}()
-	go func() {
-		pumpWS(session, server, f, capture.ServerToClient, nil, touch)
-		done <- struct{}{}
-	}()
-	<-done
-	if closeUpgradeConnections != nil {
-		// An upgraded connection ends when either peer closes. Interrupt the
-		// opposite pump so a silent peer cannot keep the Flow active forever.
-		closeUpgradeConnections()
-	}
-	<-done
-
-	if f.Status == capture.StatusActive || f.Status == capture.StatusPending {
-		f.Status = capture.StatusComplete
-	}
-	touch()
-	return nil
-}
-
-// relaySwitchingProtocols copies a successful handshake's status line and
-// headers to the client verbatim, stopping exactly at the blank line so no
-// following frame bytes are consumed into the wrong buffer.
-func relaySwitchingProtocols(statusLine string, server, client *bufio.ReadWriter) error {
-	if _, err := client.Write([]byte(statusLine)); err != nil {
-		return err
-	}
-	for {
-		line, err := server.ReadString('\n')
-		if err != nil {
-			return err
-		}
-		if _, err := client.Write([]byte(line)); err != nil {
-			return err
-		}
-		if strings.TrimRight(line, "\r\n") == "" {
-			return client.Flush()
-		}
-	}
-}
-
-// relayWebSocketRejection parses and drains a rejected upgrade as a normal HTTP
-// response before exposing any of it to the client. net/http owns all message
-// framing here, including fixed-length, chunked, and close-delimited bodies.
-func relayWebSocketRejection(
-	f *capture.Flow,
-	req *http.Request,
-	statusLine string,
-	server, client *bufio.ReadWriter,
-	touch func(),
-) error {
-	responseReader := bufio.NewReader(io.MultiReader(strings.NewReader(statusLine), server.Reader))
-	resp, err := http.ReadResponse(responseReader, req)
-	if err != nil {
-		return failHTTP1Response(f, err, touch)
-	}
-
-	rawResp, err := httputil.DumpResponse(resp, true)
-	if err != nil {
-		_ = resp.Body.Close()
-		return failHTTP1Response(f, err, touch)
-	}
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		_ = resp.Body.Close()
-		return failHTTP1Response(f, err, touch)
-	}
-	if err := resp.Body.Close(); err != nil {
-		return failHTTP1Response(f, err, touch)
-	}
-
-	decodedBody := capture.DecodeContentEncoding(body, strings.Join(resp.Header.Values("Content-Encoding"), ","))
-	f.Response = &capture.Message{
-		Direction: capture.ServerToClient,
-		Timestamp: time.Now(),
-		Summary:   fmt.Sprintf("%s (%d bytes)", resp.Status, len(decodedBody)),
-		Headers:   resp.Header,
-		Body:      decodedBody,
-		Raw:       rawResp,
-		Meta:      map[string]string{"status": resp.Status},
-	}
-	touch()
-
-	if _, err := client.Write(rawResp); err != nil {
+	if _, err := client.Write(handshake); err != nil {
 		return failHTTP1Response(f, err, touch)
 	}
 	if err := client.Flush(); err != nil {
 		return failHTTP1Response(f, err, touch)
 	}
 
-	f.Status = capture.StatusComplete
+	session := &wsSession{client: client, server: server, flow: f, touch: touch}
+	// Register the live session for frame injection if the tamper supports it.
+	if reg, ok := tamper.(capture.SessionRegistrar); ok {
+		reg.RegisterSession(f.ID, session)
+		defer reg.UnregisterSession(f.ID)
+	}
+
+	results := make(chan error, 2)
+	// Tamper hooks run inside the pumps, so a panic there must not escape.
+	go func() {
+		results <- Guard(func() error { return pumpWS(session, client, f, capture.ClientToServer, tamper, touch) })
+	}()
+	go func() {
+		results <- Guard(func() error { return pumpWS(session, server, f, capture.ServerToClient, tamper, touch) })
+	}()
+
+	first := <-results
+	cancelPendingPauses(tamper, f)
+	if closeUpgradeConnections != nil {
+		// An upgraded connection ends when either peer closes or its parser
+		// fails. Interrupt the opposite pump so it cannot keep the Flow active
+		// after an invalid frame or an upstream error.
+		closeUpgradeConnections()
+	}
+	second := <-results
+	if first != nil {
+		f.Mutate(func() {
+			f.Status = capture.StatusError
+			f.Err = first
+		})
+		touch()
+		return first
+	}
+	if second != nil && closeUpgradeConnections == nil {
+		f.Mutate(func() {
+			f.Status = capture.StatusError
+			f.Err = second
+		})
+		touch()
+		return second
+	}
+
+	f.Mutate(func() {
+		if f.Status == capture.StatusActive || f.Status == capture.StatusPending {
+			f.Status = capture.StatusComplete
+		}
+	})
+	touch()
+	return nil
+}
+
+func relayWebSocketRejection(
+	f *capture.Flow,
+	req *http.Request,
+	handshake []byte,
+	server, client *bufio.ReadWriter,
+	touch func(),
+) error {
+	responseReader := bufio.NewReader(io.MultiReader(bytes.NewReader(handshake), server.Reader))
+	resp, err := http.ReadResponse(responseReader, req)
+	if err != nil {
+		return failHTTP1Response(f, err, touch)
+	}
+	server.Reader = responseReader
+
+	rawResp, body, unavailable, err := captureHTTP1Response(resp)
+	if err != nil {
+		return failHTTP1Response(f, err, touch)
+	}
+	respMsg := &capture.Message{
+		Direction: capture.ServerToClient,
+		Timestamp: time.Now(),
+		Summary:   fmt.Sprintf("%s (%d bytes)", resp.Status, len(body)),
+		Headers:   resp.Header,
+		Raw:       rawResp,
+		Meta:      map[string]string{"status": resp.Status},
+	}
+	if unavailable {
+		respMsg.Truncated = true
+		respMsg.Meta[BodyRepresentationMeta] = BodyRepresentationUnavailable
+	} else {
+		respMsg.Body = capture.DecodeContentEncoding(body, strings.Join(resp.Header.Values("Content-Encoding"), ","))
+		respMsg.Summary = fmt.Sprintf("%s (%d bytes)", resp.Status, len(respMsg.Body))
+	}
+	f.Mutate(func() {
+		f.Response = respMsg
+	})
+	touch()
+
+	if unavailable {
+		if err := resp.Write(client); err != nil {
+			return failHTTP1Response(f, err, touch)
+		}
+	} else if _, err := client.Write(rawResp); err != nil {
+		return failHTTP1Response(f, err, touch)
+	}
+	if err := client.Flush(); err != nil {
+		return failHTTP1Response(f, err, touch)
+	}
+
+	f.Mutate(func() {
+		f.Status = capture.StatusComplete
+	})
 	touch()
 	return nil
 }
@@ -232,47 +294,71 @@ func parseStatusCode(statusLine string) int {
 	return n
 }
 
-// pumpWS reads frames from src and forwards them to the opposite peer through
-// the session's guarded writer. Data frames are recorded on the flow and
-// optionally tampered in the client→server direction. Control frames pass
-// through untouched, and a close frame ends the pump.
-func pumpWS(s *wsSession, src *bufio.ReadWriter, f *capture.Flow, dir capture.Direction, tamper Tamperer, touch func()) {
-	writeOut := s.writeToServer // client→server data goes to the server
-	if dir == capture.ServerToClient {
-		writeOut = s.writeToClient
-	}
+// pumpWS reads frames from src and tampers data frames in their own direction,
+// then forwards each frame to the opposite peer through the session's guarded
+// writer. The flow records each data frame as it was received, including
+// dropped or undeliverable frames. Control frames pass through untouched.
+func pumpWS(s *wsSession, src *bufio.ReadWriter, f *capture.Flow, dir capture.Direction, tamper Tamperer, touch func()) error {
 	for {
 		fr, err := readWSFrame(src.Reader)
 		if err != nil {
-			return
-		}
-		if isWSData(fr.Opcode) {
-			msg := &capture.Message{
-				Direction: dir,
-				Timestamp: time.Now(),
-				Summary:   dir.String() + " ws:" + wsOpcodeName(fr.Opcode) + " " + humanBytes(len(fr.Payload)),
-				Body:      fr.Payload,
-				Raw:       fr.Payload,
-				Meta:      map[string]string{"opcode": wsOpcodeName(fr.Opcode)},
+			if errors.Is(err, io.EOF) {
+				return nil
 			}
-			f.AddMessage(msg)
+			return err
+		}
+		if dir == capture.ClientToServer && !fr.Masked {
+			return fmt.Errorf("unmasked client WebSocket frame")
+		}
+		if dir == capture.ServerToClient && fr.Masked {
+			return fmt.Errorf("masked server WebSocket frame")
+		}
+		if fr.Wire != nil {
+			// Too large to parse or edit: relay it byte for byte, record its size.
+			msg := wsMessage(dir, fr.Opcode, nil)
+			msg.Summary = dir.String() + " ws:" + wsOpcodeName(fr.Opcode) + " " + humanBytes(int(fr.Length)) + " (not retained)"
+			msg.Truncated = true
+			msg.Meta[BodyRepresentationMeta] = BodyRepresentationUnavailable
+			if err := s.writeFrame(dir, fr.header(fr.Length), fr.Wire, fr.Length, msg); err != nil {
+				return err
+			}
+			continue
+		}
+		var msg *capture.Message
+		if isWSData(fr.Opcode) {
+			msg = wsMessage(dir, fr.Opcode, fr.Payload)
 			if tamper != nil {
-				out, drop := tamper.BeforeForward(f, msg)
+				hook := tamper.BeforeForward
+				if dir == capture.ServerToClient {
+					hook = tamper.BeforeDeliver
+				}
+				out, drop := hook(f, msg)
 				if drop {
+					f.AddMessage(msg)
 					touch()
-					continue // skip this frame entirely
+					continue
 				}
 				if out != nil {
+					if len(out) > capture.MaxFrameBytes {
+						return fmt.Errorf("edited WebSocket frame exceeds %d-byte limit", capture.MaxFrameBytes)
+					}
 					fr.Payload = out
 				}
 			}
-			touch()
 		}
-		if err := writeOut(fr.encode()); err != nil {
-			return
+		// Record the frame with its write, not before a pause. An injection can
+		// overtake a paused frame, so it must also come first in the history.
+		if err := s.writeFrame(dir, fr.encode(), nil, 0, msg); err != nil {
+			if msg != nil {
+				f.AddMessage(msg)
+				touch()
+			}
+			return err
 		}
-		if fr.Opcode == opClose {
-			return
+		// Keep pumping after the first Close so the peer's reply Close is
+		// forwarded. Ending here would cut the connection mid-handshake.
+		if fr.Opcode == opClose && s.closes.Add(1) == 2 {
+			return nil
 		}
 	}
 }

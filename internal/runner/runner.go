@@ -4,6 +4,7 @@
 package runner
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -30,10 +31,11 @@ type Target struct {
 
 // ProxyEnv augments base (typically the current process environment) with the
 // variables that make well-behaved HTTP(S) clients route through proxyAddr and
-// trust the MITM CA at caFile. The long tail of CA vars covers the common
-// runtimes (curl, Python requests, Node, git) whose trust stores are configured
-// differently.
-func ProxyEnv(base []string, proxyAddr, caFile string) []string {
+// trust the MITM CA. Curl, Python requests and git replace their trust store
+// with the configured file. Those variables point at bundleFile: the CA plus
+// the system roots from TrustBundle. Node adds its extra-certificates file to
+// its own roots, and that variable points at caFile alone.
+func ProxyEnv(base []string, proxyAddr, caFile, bundleFile string) []string {
 	proxyURL := "http://" + proxyAddr
 	inject := map[string]string{
 		"HTTP_PROXY":          proxyURL,
@@ -42,13 +44,14 @@ func ProxyEnv(base []string, proxyAddr, caFile string) []string {
 		"https_proxy":         proxyURL,
 		"ALL_PROXY":           proxyURL,
 		"all_proxy":           proxyURL,
-		"NO_PROXY":            "",     // clear so nothing opts out silently
-		"SSL_CERT_FILE":       caFile, // OpenSSL / curl
-		"CURL_CA_BUNDLE":      caFile,
-		"REQUESTS_CA_BUNDLE":  caFile, // Python requests
-		"NODE_EXTRA_CA_CERTS": caFile, // Node.js
-		"GIT_SSL_CAINFO":      caFile, // git
-		"CLI_CAPTURE_ACTIVE":  "1",    // marker so a target can detect capture
+		"NO_PROXY":            "", // clear so nothing opts out silently
+		"no_proxy":            "",
+		"SSL_CERT_FILE":       bundleFile, // OpenSSL / curl
+		"CURL_CA_BUNDLE":      bundleFile,
+		"REQUESTS_CA_BUNDLE":  bundleFile, // Python requests
+		"NODE_EXTRA_CA_CERTS": caFile,     // Node.js
+		"GIT_SSL_CAINFO":      bundleFile, // git
+		"CLI_CAPTURE_ACTIVE":  "1",        // marker so a target can detect capture
 	}
 	out := make([]string, 0, len(base)+len(inject))
 	// Keep every base var except the ones we are about to set ourselves.
@@ -61,6 +64,75 @@ func ProxyEnv(base []string, proxyAddr, caFile string) []string {
 		out = append(out, k+"="+v)
 	}
 	return out
+}
+
+// ProxyEnvForCredentials applies proxy settings to the target environment. A
+// child running as another account receives only account identity, a known PATH,
+// and terminal/locale settings that preserve interactive behavior; it never
+// inherits the launching account's credentials or process-control variables.
+func ProxyEnvForCredentials(base []string, proxyAddr, caFile, bundleFile string, credentials *UserCredentials) []string {
+	if credentials == nil || credentials.uid == uint32(os.Geteuid()) {
+		return ProxyEnv(base, proxyAddr, caFile, bundleFile)
+	}
+	return ProxyEnv(targetAccountEnv(base, credentials), proxyAddr, caFile, bundleFile)
+}
+
+// systemRootFiles are the CA bundle locations crypto/x509 reads on Linux, plus
+// the macOS bundle that OpenSSL and curl use.
+var systemRootFiles = []string{
+	"/etc/ssl/certs/ca-certificates.crt",                // Debian, Ubuntu, Arch
+	"/etc/pki/tls/certs/ca-bundle.crt",                  // Fedora, RHEL
+	"/etc/ssl/ca-bundle.pem",                            // openSUSE
+	"/etc/pki/tls/cacert.pem",                           // OpenELEC
+	"/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", // CentOS, RHEL 7
+	"/etc/ssl/cert.pem",                                 // Alpine, macOS
+}
+
+// TrustBundle returns caPEM followed by the roots the child would otherwise
+// trust: the OpenSSL certificate file named in env, else the first system
+// bundle found.
+// Without the system roots, hosts excluded from MITM fail verification. The CA
+// alone is returned when no bundle is readable.
+func TrustBundle(caPEM []byte, env []string) []byte {
+	candidates := systemRootFiles
+	if f, ok := environmentValue(env, "SSL_CERT_FILE"); ok && f != "" {
+		candidates = []string{f}
+	}
+	for _, path := range candidates {
+		roots, err := os.ReadFile(path)
+		if err == nil && len(roots) > 0 {
+			bundle := append(bytes.Clone(caPEM), '\n')
+			return append(bundle, roots...)
+		}
+	}
+	return caPEM
+}
+
+const targetPath = "/usr/local/bin:/usr/bin:/bin"
+
+func targetAccountEnv(base []string, credentials *UserCredentials) []string {
+	env := []string{
+		"HOME=" + credentials.home,
+		"USER=" + credentials.username,
+		"LOGNAME=" + credentials.username,
+		"PATH=" + targetPath,
+	}
+	for _, key := range []string{"TERM", "COLORTERM", "NO_COLOR", "LANG", "LC_ALL", "LC_CTYPE"} {
+		if value, ok := environmentValue(base, key); ok {
+			env = append(env, key+"="+value)
+		}
+	}
+	return env
+}
+
+func environmentValue(env []string, key string) (string, bool) {
+	prefix := key + "="
+	for i := len(env) - 1; i >= 0; i-- {
+		if strings.HasPrefix(env[i], prefix) {
+			return strings.TrimPrefix(env[i], prefix), true
+		}
+	}
+	return "", false
 }
 
 // LoginShell returns the argv for the user's interactive shell, used as the
@@ -113,26 +185,14 @@ func ShellCommand(argv []string) []string {
 var plainWord = regexp.MustCompile(`^[A-Za-z0-9_.:@%+=/-]+$`)
 
 // Start launches argv[0] with argv[1:] under a PTY, using env for its
-// environment. Read and write child I/O via the returned Pty field.
-func Start(argv []string, env []string) (*Target, error) {
-	return start(argv, env, nil)
+// environment. Non-nil credentials run the child as that user. Only the child
+// changes identity, and the cli-capture process is unchanged. Read and write
+// child I/O via the returned Pty field.
+func Start(argv []string, env []string, credentials *UserCredentials) (*Target, error) {
+	return start(argv, env, credentials, pty.Start)
 }
 
-// StartWithCredentials is Start with the target process configured to run as
-// the resolved user. Only the child receives these credentials; the calling
-// cli-capture process is unchanged.
-func StartWithCredentials(argv []string, env []string, credentials *UserCredentials) (*Target, error) {
-	if credentials == nil {
-		return nil, fmt.Errorf("runner: nil user credentials")
-	}
-	return start(argv, env, credentials)
-}
-
-func start(argv []string, env []string, credentials *UserCredentials) (*Target, error) {
-	return startWithPTY(argv, env, credentials, pty.Start)
-}
-
-func startWithPTY(
+func start(
 	argv []string,
 	env []string,
 	credentials *UserCredentials,

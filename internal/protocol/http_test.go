@@ -27,8 +27,10 @@ func (t *recordingHTTP1Tamper) BeforeDeliver(_ *capture.Flow, msg *capture.Messa
 	return nil, false
 }
 
-func (*recordingHTTP1Tamper) ShouldInterceptRequest(*capture.Flow) bool  { return false }
-func (*recordingHTTP1Tamper) ShouldInterceptResponse(*capture.Flow) bool { return false }
+func (*recordingHTTP1Tamper) ShouldInterceptRequest(*capture.Flow) bool { return false }
+
+// It intercepts responses so the tests cover the buffered path that can pause.
+func (*recordingHTTP1Tamper) ShouldInterceptResponse(*capture.Flow) bool { return true }
 
 type controlledHTTP1Writer struct {
 	bytes.Buffer
@@ -324,3 +326,89 @@ func TestHTTP1HandleOrdinaryFinalResponseIsUnchanged(t *testing.T) {
 }
 
 var _ Tamperer = (*recordingHTTP1Tamper)(nil)
+
+func TestHTTP1HandleStreamsResponsesThatAreNotIntercepted(t *testing.T) {
+	serverConn, origin := net.Pipe()
+	clientConn, downstream := net.Pipe()
+	for _, c := range []net.Conn{serverConn, origin, clientConn, downstream} {
+		_ = c.SetDeadline(time.Now().Add(3 * time.Second))
+		defer func(c net.Conn) { _ = c.Close() }(c)
+	}
+	client := bufio.NewReadWriter(
+		bufio.NewReader(strings.NewReader("GET /events HTTP/1.1\r\nHost: example.test\r\n\r\n")),
+		bufio.NewWriter(clientConn))
+	server := bufio.NewReadWriter(bufio.NewReader(serverConn), bufio.NewWriter(serverConn))
+	flow := capture.NewFlow("client", "example.test:80")
+	done := make(chan error, 1)
+	go func() { done <- (HTTP1{}).Handle(flow, client, server, nil, func() {}) }()
+
+	originReader := bufio.NewReader(origin)
+	if _, err := http.ReadRequest(originReader); err != nil {
+		t.Fatal(err)
+	}
+	const first = "data: one\n\n"
+	if _, err := io.WriteString(origin, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"+first); err != nil {
+		t.Fatal(err)
+	}
+	// The first event must arrive while the origin keeps the stream open.
+	clientReader := bufio.NewReader(downstream)
+	resp, err := http.ReadResponse(clientReader, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, len(first))
+	if _, err := io.ReadFull(resp.Body, got); err != nil || string(got) != first {
+		t.Fatalf("first event = %q, %v; want it before the stream ends", got, err)
+	}
+
+	go func() { _, _ = io.Copy(io.Discard, clientReader) }()
+	_, _ = io.WriteString(origin, "data: two\n\n")
+	_ = origin.Close()
+	if err := <-done; err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+	if flow.Status != capture.StatusComplete || string(flow.Response.Body) != first+"data: two\n\n" {
+		t.Fatalf("flow status %s body %q, want both events", flow.Status, flow.Response.Body)
+	}
+}
+
+func TestBoundedHTTP1HeadRejectsOversizedStartAndHeaderLines(t *testing.T) {
+	tests := []struct {
+		name string
+		wire string
+	}{
+		{
+			name: "start line",
+			wire: "GET /" + strings.Repeat("x", maxHTTP1StartLineBytes) + " HTTP/1.1\r\n\r\n",
+		},
+		{
+			name: "header section",
+			wire: "GET / HTTP/1.1\r\nX-Test: " + strings.Repeat("x", maxHTTP1HeaderBytes) + "\r\n\r\n",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := boundedHTTP1Head(bufio.NewReader(strings.NewReader(tc.wire))); err == nil {
+				t.Fatal("boundedHTTP1Head accepted oversized input")
+			}
+		})
+	}
+}
+
+func TestBoundedHTTP1HeadPreservesBufferedPayload(t *testing.T) {
+	reader := bufio.NewReader(strings.NewReader("GET / HTTP/1.1\r\nHost: test\r\n\r\npayload"))
+	head, err := boundedHTTP1Head(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasSuffix(head, []byte("\r\n\r\n")) {
+		t.Fatalf("header did not end at section boundary: %q", head)
+	}
+	body, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != "payload" {
+		t.Fatalf("payload after header = %q, want preserved bytes", body)
+	}
+}

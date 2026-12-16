@@ -1,41 +1,60 @@
 # How to intercept and tamper with live traffic
 
-This guide shows you how to arm request or response interception and edit raw HTTP bytes before forwarding. It also covers live WebSocket frame injection.
+This guide shows you how to arm request or response interception and edit a held message before forwarding it. It also covers WebSocket interception and live frame injection.
 
 ## Pause and edit an in-flight request or response
 
 Interception starts disabled so traffic records without stalling.
 
-1. Launch `cli-capture` with a scope filter if your target is chatty:
+1. Launch `cli-capture` with a scope filter if your target is chatty. Without one, armed interception pauses every message:
 
    ```bash
    cli-capture -scope 'path:/v1/*' -- some-cli
    ```
 
-2. Switch to the traffic pane (`Ctrl+A w`) and arm interception: press `i` (or `Ctrl+A i`) for requests, or `r` (or `Ctrl+A r`) for responses. The status bar changes from `monitor` to `req:on resp:off` (or `resp:on`).
-3. Wait for a matching flow to stop with status `PAUSED`. Other connections and the left terminal pane continue running.
+2. Press `Ctrl+Space i` to arm request interception, or `Ctrl+Space r` to arm response interception. In the traffic pane, plain `i` and `r` do the same.
+3. Wait for an in-scope message. A held-message row appears and names the held flow, the message direction, and how many pauses are queued. A new pause does not move keyboard focus or discard a draft you are editing.
 
    ![Intercepted paused request](../img/11-intercept-paused.png)
 
-4. Choose an action on the paused flow:
+4. Press `Ctrl+Space p` to inspect the held message.
+5. Choose an action. The keys act on the **active held message**, not on the selected traffic row:
    - Press `f` to forward it unchanged.
    - Press `d` to drop it.
-   - Press `e` to open the raw-bytes editor.
-5. In the editor, modify the method, path, headers, or body as needed.
+   - Press `e` to open the editor.
+6. In the editor, change the message as needed.
 
    ![Edit intercepted request](../img/12-intercept-edit-request.png)
 
-6. Press `Ctrl+L` to recalculate `Content-Length` after changing a body size.
-7. Press `Ctrl+S` to forward the modified bytes, or press `Esc` to cancel and keep the flow paused.
+7. If you changed an HTTP/1 body size, press `Ctrl+L` to repair `Content-Length`. Normal sends keep the length you wrote, so you can send a deliberately malformed message.
+8. Press `Ctrl+S` to forward the edited message, or press `Esc` to close the editor and leave the message held.
 
-If you need to inspect an HTTP/2 response body, arm response interception (`r`) because observed-only HTTP/2 responses stream without buffering. To modify headers, use HTTP/1.1 because HTTP/2 editing covers bodies only.
+Each decision resolves one pause and returns you to the previous view. Later pauses wait in arrival order, and a request and its response on the same flow pause separately. `Ctrl+Space p` or `Esc` also returns from inspection without a decision.
+
+When several pauses are queued, the held-message row can refer to a different flow from the selected row:
+
+![Queued pauses with a different selection](../img/19-none-queued-pauses.png)
+
+## Edit headers without touching the body
+
+An unchanged send forwards the original bytes. A header-only edit keeps the original body, including binary data and line endings. When the editor cannot show a body as text, it displays a marked placeholder instead. To replace that body with text, press `Ctrl+R` and type the new body.
+
+HTTP/2 and gRPC editors change the body only. To change a header, use an HTTP/1.1 flow. A response that is not intercepted streams through, and its body appears in the detail view once the response ends.
+
+## Intercept WebSocket frames
+
+Request interception holds client-to-server data frames, and response interception holds server-to-client data frames. Both follow the configured scope. Handshake and control frames pass through unchanged.
 
 ## Inject a WebSocket frame
 
-1. Select an active WebSocket flow in the traffic pane.
+1. Select a live WebSocket flow in the traffic pane.
 2. Press `n` to inject a frame from client to server, or press `N` to inject a frame from server to client.
-3. Enter the frame payload and confirm sending.
-4. Verify the injected frame appears in the flow detail view.
+3. Enter the frame payload and press `Ctrl+S`.
+4. Check the flow detail. A successful injection appears once, with its direction and an injection marker. Any echo from the server is recorded as a separate message.
+
+   ![WebSocket injection history](../img/17-websocket-injection-history.png)
+
+When the session has closed or the write fails, the editor keeps your draft and shows the error, without adding a frame to the capture.
 
 ## Related documentation
 

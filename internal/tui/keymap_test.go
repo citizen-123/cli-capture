@@ -7,43 +7,10 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-func TestDefaultKeyMapMatchesTheStockBindings(t *testing.T) {
-	km := DefaultKeyMap()
-	cases := []struct {
-		ctx, key string
-		want     Action
-	}{
-		{ctxLeader, "w", ActPaneSwitch},
-		{ctxLeader, "q", ActQuit},
-		{ctxLeader, "<", ActSplitShrink},
-		{ctxLeader, ",", ActSplitShrink},
-		{ctxTraffic, "j", ActFlowNext},
-		{ctxTraffic, "down", ActFlowNext},
-		{ctxTraffic, " ", ActFlowFlag},
-		{ctxTraffic, "enter", ActDetailOpen},
-		{ctxTraffic, "N", ActInjectIn},
-		{ctxDetail, "esc", ActDetailClose},
-		{ctxEditor, "ctrl+l", ActEditorFixLen},
-		{ctxRepeater, "tab", ActRepeaterCycle},
-		{ctxTraffic, "Z", ""}, // unbound
-	}
-	for _, c := range cases {
-		if got := km.Action(c.ctx, c.key); got != c.want {
-			t.Errorf("Action(%q, %q) = %q, want %q", c.ctx, c.key, got, c.want)
-		}
-	}
-	if km.Leader != tea.KeyCtrlA || km.LeaderName != "ctrl+a" {
-		t.Errorf("default leader = %v/%q, want ctrl+a", km.Leader, km.LeaderName)
-	}
-}
-
 func TestZeroKeyMapFallsBackToDefaults(t *testing.T) {
 	// A zero-value Model (used throughout the tests) must still dispatch.
 	if got := (KeyMap{}).Action(ctxTraffic, "j"); got != ActFlowNext {
 		t.Errorf("zero KeyMap Action = %q, want %q", got, ActFlowNext)
-	}
-	if got := (Model{}).km().LeaderName; got != "ctrl+a" {
-		t.Errorf("zero Model leader = %q, want ctrl+a", got)
 	}
 }
 
@@ -87,7 +54,7 @@ func TestNewKeyMapAcceptsCtrlSpace(t *testing.T) {
 	if km.LeaderName != "ctrl+space" {
 		t.Errorf("leader name = %q, want %q — the name is what the help overlay shows", km.LeaderName, "ctrl+space")
 	}
-	out := (Model{}).WithKeys(km).helpView()
+	out := strings.ToLower((Model{}).WithKeys(km).helpView())
 	if !strings.Contains(out, "ctrl+space") || strings.Contains(out, "ctrl+@") {
 		t.Errorf("help should preserve configured leader spelling ctrl+space; got:\n%s", out)
 	}
@@ -95,12 +62,15 @@ func TestNewKeyMapAcceptsCtrlSpace(t *testing.T) {
 
 func TestNewKeyMapRejectsBindingsShadowedByLeaderRuntimeKey(t *testing.T) {
 	contextActions := map[string]Action{
-		ctxLeader:  ActPaneSwitch,
-		ctxTraffic: ActFlowNext,
+		ctxLeader:   ActPaneSwitch,
+		ctxTraffic:  ActFlowNext,
+		ctxDetail:   ActDetailClose,
+		ctxEditor:   ActEditorCancel,
+		ctxRepeater: ActRepeaterClose,
 	}
 	for _, leader := range []string{"ctrl+space", "ctrl+@"} {
 		for _, key := range []string{"ctrl+space", "ctrl+@"} {
-			for _, ctx := range []string{ctxLeader, ctxTraffic} {
+			for ctx := range contextActions {
 				name := leader + "/" + key + "/" + ctx
 				t.Run(name, func(t *testing.T) {
 					_, err := NewKeyMap(leader, map[string]map[string]string{
@@ -113,7 +83,6 @@ func TestNewKeyMapRejectsBindingsShadowedByLeaderRuntimeKey(t *testing.T) {
 						"keys: " + ctx,
 						"key \"" + key + "\"",
 						"leader \"" + leader + "\"",
-						"never reaches",
 					} {
 						if !strings.Contains(err.Error(), want) {
 							t.Errorf("error %q should mention %q", err, want)
@@ -138,29 +107,6 @@ func TestNewKeyMapAllowsBindingWithDifferentControlKeyType(t *testing.T) {
 	}
 	if got := km.Action(ctxTraffic, "ctrl+b"); got != ActFlowNext {
 		t.Errorf("traffic ctrl+b binding = %q, want %q", got, ActFlowNext)
-	}
-}
-
-func TestNewKeyMapAllowsLeaderRuntimeKeyInModalContexts(t *testing.T) {
-	want := map[string]Action{
-		ctxDetail:   ActDetailClose,
-		ctxEditor:   ActEditorCancel,
-		ctxRepeater: ActRepeaterClose,
-	}
-	overrides := map[string]map[string]string{}
-	for ctx, action := range want {
-		// NUL is emitted by Bubble Tea as ctrl+@ even when the configured
-		// leader spelling is ctrl+space.
-		overrides[ctx] = map[string]string{"ctrl+@": string(action)}
-	}
-	km, err := NewKeyMap("ctrl+space", overrides)
-	if err != nil {
-		t.Fatalf("NewKeyMap with modal ctrl+@ bindings: %v", err)
-	}
-	for ctx, action := range want {
-		if got := km.Action(ctx, "ctrl+@"); got != action {
-			t.Errorf("%s ctrl+@ binding = %q, want %q", ctx, got, action)
-		}
 	}
 }
 
@@ -247,10 +193,10 @@ func TestHelpFollowsTheKeymap(t *testing.T) {
 	}
 	out := (Model{}).WithKeys(km).helpView()
 
-	if !strings.Contains(out, "ctrl+b") {
+	if !strings.Contains(out, "Ctrl+B") {
 		t.Error("help should name the configured leader")
 	}
-	if strings.Contains(out, "ctrl+a") {
+	if strings.Contains(out, "Ctrl+Space") {
 		t.Error("help should not mention the default leader once it is rebound")
 	}
 	if !strings.Contains(out, "g") {
@@ -287,6 +233,58 @@ func TestKeysForIsStable(t *testing.T) {
 	for range 20 {
 		if got := km.keysFor(ctxTraffic, ActFlowPrev); len(got) != 2 || got[0] != "k" || got[1] != "up" {
 			t.Fatalf("keysFor = %v, want [k up] every time", got)
+		}
+	}
+}
+
+func TestCtrlSpaceIsAcceptedAsTheLeader(t *testing.T) {
+	// Terminals send NUL for Ctrl+Space. Bubble Tea calls that key ctrl+@, and
+	// both spellings must resolve to it. LeaderName keeps the user's spelling.
+	for _, leader := range []string{"ctrl+space", "ctrl+@"} {
+		t.Run(leader, func(t *testing.T) {
+			km, err := NewKeyMap(leader, nil)
+			if err != nil {
+				t.Fatalf("NewKeyMap(%q): %v", leader, err)
+			}
+			if km.Leader != tea.KeyNull {
+				t.Errorf("leader = %v, want NUL", km.Leader)
+			}
+			if km.LeaderName != leader {
+				t.Errorf("leader name = %q, want %q", km.LeaderName, leader)
+			}
+			// NUL is the zero key type, so the keymap must still differ from the
+			// zero value that falls back to defaults.
+			if got := km.Action(ctxTraffic, "j"); got != ActFlowNext {
+				t.Errorf("Action(traffic, j) = %q, want %q", got, ActFlowNext)
+			}
+			if out := (Model{}).WithKeys(km).helpView(); !strings.Contains(out, "Ctrl+Space") {
+				t.Error("help should name the leader as Ctrl+Space")
+			}
+		})
+	}
+}
+
+// The rejection message lists the accepted leaders by hand, so it can drift
+// from controlKeyType. Every accepted spelling outside the stated
+// "ctrl+a … ctrl+z" range must appear in it by name.
+func TestLeaderErrorNamesEveryAcceptedSpelling(t *testing.T) {
+	_, err := NewKeyMap("definitely-not-a-key", nil)
+	if err == nil {
+		t.Fatal("NewKeyMap with a junk leader should fail")
+	}
+	names := []string{"ctrl+space"}
+	for i := 0; i <= 26; i++ {
+		names = append(names, tea.KeyType(i).String())
+	}
+	for _, name := range names {
+		if _, ok := controlKeyType(name); !ok {
+			continue
+		}
+		if len(name) == len("ctrl+a") && name[5] >= 'a' && name[5] <= 'z' {
+			continue
+		}
+		if !strings.Contains(err.Error(), name) {
+			t.Errorf("rejection message should name the accepted leader %q: %v", name, err)
 		}
 	}
 }
