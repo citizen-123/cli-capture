@@ -243,6 +243,9 @@ func (HTTP1) handle(
 			return failHTTP1Response(f, err, touch)
 		}
 	}
+	if resp.StatusCode != http.StatusSwitchingProtocols && (tamper == nil || !tamper.ShouldInterceptResponse(f)) {
+		return streamHTTP1Response(f, resp, client, touch)
+	}
 	rawResp, deChunked, respUnavailable, err := captureHTTP1Response(resp)
 	if err != nil {
 		return failHTTP1Response(f, err, touch)
@@ -354,19 +357,71 @@ func relayHTTP1Upgrade(client, server *bufio.ReadWriter, closeConnections func()
 	return second
 }
 
+// http1FlushWriter flushes every write to send relayed bytes at once. It exposes only Write. Embedding the buffered writer would expose
+// its ReadFrom method, and a copy would then fill the buffer and not flush.
 type http1FlushWriter struct {
-	*bufio.ReadWriter
+	rw *bufio.ReadWriter
 }
 
 func (w http1FlushWriter) Write(p []byte) (int, error) {
-	n, err := w.ReadWriter.Write(p)
+	n, err := w.rw.Write(p)
 	if err != nil {
 		return n, err
 	}
-	if err := w.Flush(); err != nil {
+	if err := w.rw.Flush(); err != nil {
 		return n, err
 	}
 	return n, nil
+}
+
+// streamHTTP1Response forwards a response that will not be paused as it
+// arrives. Server-sent events and long polls stay live for the client. The
+// flow shows the headers at once and a bounded copy of the body at the end.
+func streamHTTP1Response(f *capture.Flow, resp *http.Response, client *bufio.ReadWriter, touch func()) error {
+	head, err := httputil.DumpResponse(resp, false)
+	if err != nil {
+		return failHTTP1Response(f, err, touch)
+	}
+	head, _ = limitHTTPWire(head)
+	newMessage := func() *capture.Message {
+		return &capture.Message{
+			Direction: capture.ServerToClient,
+			Timestamp: time.Now(),
+			Summary:   resp.Status,
+			Headers:   resp.Header,
+			Raw:       head,
+			Meta:      map[string]string{"status": resp.Status},
+		}
+	}
+	f.Mutate(func() { f.Response = newMessage() })
+	touch()
+
+	retained := &RetainedBody{}
+	if resp.Body != nil {
+		resp.Body = &prefixedReadCloser{Reader: retained.Tee(resp.Body), closer: resp.Body}
+	}
+	if err := resp.Write(http1FlushWriter{client}); err != nil {
+		return failHTTP1Response(f, err, touch)
+	}
+
+	final := newMessage()
+	if retained.Truncated {
+		final.Truncated = true
+		final.Meta[BodyRepresentationMeta] = BodyRepresentationUnavailable
+	} else {
+		final.Body = capture.DecodeContentEncoding(retained.Data, strings.Join(resp.Header.Values("Content-Encoding"), ","))
+		final.Summary = fmt.Sprintf("%s (%d bytes)", resp.Status, len(final.Body))
+		resp.Body = io.NopCloser(bytes.NewReader(retained.Data))
+		if raw, err := httputil.DumpResponse(resp, true); err == nil {
+			final.Raw, final.Truncated = limitHTTPWire(raw)
+		}
+	}
+	f.Mutate(func() {
+		f.Response = final
+		f.Status = capture.StatusComplete
+	})
+	touch()
+	return nil
 }
 
 func failHTTP1Response(f *capture.Flow, err error, touch func()) error {
