@@ -4,7 +4,7 @@ This guide shows you how to restrict which flows pause when interception is arme
 
 ## Build an interception allowlist or denylist
 
-Scope filters control which flows pause after you arm interception with `Ctrl+A i` or `Ctrl+A r`. Every request handled by the proxy still records in the list.
+Scope filters control which flows pause after you arm interception with `Ctrl+Space i` or `Ctrl+Space r`. Every request handled by the proxy still records in the list.
 
 1. To pause only matching flows (allowlist), pass `-scope` with comma-separated specs:
 

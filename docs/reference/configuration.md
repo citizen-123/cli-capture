@@ -93,7 +93,11 @@ Values accept an ANSI 256 index (`"196"`), a hex triplet (`"#ff8800"`), or `""` 
 
 ### Leader (`keys.leader`)
 
-Must be a control key from `ctrl+a` through `ctrl+z`, excluding `ctrl+i` (Tab) and `ctrl+m` (Enter). Binding the configured leader key inside any other context is rejected at startup.
+Sets the global prefix key. The default is `ctrl+space`, which terminals send as a NUL byte. `ctrl+@` names the same key. Other accepted values are `ctrl+a` through `ctrl+z`, excluding `ctrl+i` (Tab) and `ctrl+m` (Enter). The `-leader` flag overrides this field.
+
+The leader is read before any view handles a key, so it works in editors, prompts, the Repeater, and help. Help and footer hints show the effective leader. Upgrading from a release that used `Ctrl+A`? See [Upgrading from the `Ctrl+A` leader](../../README.md#upgrading-from-the-ctrla-leader).
+
+Startup rejects any binding in another context whose key has the same terminal key code as the leader, including aliases such as `ctrl+@` for `ctrl+space`. This also applies to the default editor and Repeater bindings: to use `ctrl+s`, `ctrl+l`, `ctrl+r`, `ctrl+o`, or `ctrl+q` as the leader, first unbind the conflicting action with `"none"`.
 
 ### Contexts and actions (`keys.bindings`)
 
@@ -101,11 +105,11 @@ Must be a control key from `ctrl+a` through `ctrl+z`, excluding `ctrl+i` (Tab) a
 
 | Context | Valid actions |
 |---|---|
-| `leader` | `pane.switch`, `split.shrink`, `split.grow`, `intercept.requests`, `intercept.responses`, `session.save`, `export.har`, `export.flagged`, `help.toggle`, `app.quit` |
+| `leader` | `pane.switch`, `split.shrink`, `split.grow`, `mouse.capture`, `intercept.requests`, `intercept.responses`, `pause.inspect`, `job.cancel`, `session.save`, `export.har`, `export.flagged`, `help.toggle`, `app.quit` |
 | `traffic` | `flow.prev`, `flow.next`, `flow.host-next`, `flow.host-prev`, `flow.flag`, `flow.flagged-only`, `flow.sort`, `flow.filter`, `flow.command`, `flow.detail`, `flow.resend`, `repeater.open`, `export.curl`, `paused.edit`, `paused.forward`, `paused.drop`, `ws.inject.client`, `ws.inject.server`, `intercept.requests`, `intercept.responses`, `help.toggle` |
-| `detail` | `detail.save`, `detail.close` |
-| `editor` | `editor.send`, `editor.fix-length`, `editor.cancel` |
-| `repeater` | `repeater.cycle-focus`, `repeater.cycle-mode`, `repeater.send`, `repeater.close` |
+| `detail` | `detail.save`, `detail.toggle-format`, `detail.close` |
+| `editor` | `editor.send`, `editor.fix-length`, `editor.replace-body`, `editor.cancel`, `app.quit` |
+| `repeater` | `repeater.cycle-focus`, `repeater.cycle-mode`, `repeater.send`, `editor.replace-body`, `repeater.close`, `app.quit` |
 
 ## See also
 

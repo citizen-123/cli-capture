@@ -163,6 +163,15 @@ jobs:
           SHA: ${{ needs.changes.outputs.sha }}
         run: git tag --force "$TAG" "$SHA"
 
+      - name: Check Homebrew publishing token
+        env:
+          HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+        run: |
+          if [ -z "$HOMEBREW_TAP_GITHUB_TOKEN" ]; then
+            echo "::error::Set HOMEBREW_TAP_GITHUB_TOKEN with Contents write access to citizen-123/homebrew-tap before releasing."
+            exit 1
+          fi
+
       - name: Set up Go
         uses: actions/setup-go@0a12ed9d6a96ab950c8f026ed9f722fe0da7ef32 # v5.0.2
         with:
@@ -172,11 +181,11 @@ jobs:
         uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3
         with:
           distribution: goreleaser
-          version: v2.18.0
+          version: v2.18.3
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Token that can push the formula to citizen-123/homebrew-tap.
+          # Token that can push the generated cask to citizen-123/homebrew-tap.
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
 
       - name: Attest release archives and checksums

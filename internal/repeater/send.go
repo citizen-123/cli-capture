@@ -1,6 +1,7 @@
 package repeater
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -17,12 +18,14 @@ var client = &http.Client{Timeout: 30 * time.Second}
 // Send renders the template with vars and sends the request, capturing the
 // exchange as a new Flow. Repeated requests appear in the traffic list for
 // inspection, export, or further repeats. This is the single-shot primitive
-// that Repeater calls once and Sniper calls in a loop.
-func Send(t *Template, vars map[string]string) (*capture.Flow, error) {
+// that Repeater calls once and an attack calls in a loop. Cancelling ctx stops
+// the request.
+func Send(ctx context.Context, t *Template, vars map[string]string) (*capture.Flow, error) {
 	req, logicalBody, proto, err := t.render(vars)
 	if err != nil {
 		return nil, err
 	}
+	req = req.WithContext(ctx)
 
 	nf := capture.NewFlow("repeater", req.URL.Host)
 	nf.Secure = t.Secure

@@ -2,7 +2,9 @@ package tui
 
 import (
 	"fmt"
+	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -38,7 +40,7 @@ func rowCode(f *capture.Flow) int {
 		return -1
 	}
 	n := 0
-	for _, r := range f.Response.Meta["status"] {
+	for _, r := range responseStatus(f.Response) {
 		if r < '0' || r > '9' {
 			break
 		}
@@ -126,6 +128,21 @@ func rowTitle(f *capture.Flow) string {
 	return sanitizeCaptureText(t)
 }
 
+// selectedFlowSummary retains identity that compact comparison rows may elide.
+// The caller sets its display bounds. Detail renders it without truncation.
+func selectedFlowSummary(f *capture.Flow) string {
+	host := f.SNI
+	if host == "" {
+		host = f.ServerAddr
+	}
+	if f.Request != nil {
+		if requestHost := http.Header(f.Request.Headers).Get("Host"); requestHost != "" {
+			host = requestHost
+		}
+	}
+	return sanitizeCaptureText(string(f.Protocol)) + "  host " + sanitizeCaptureText(host) + "  " + rowTitle(f)
+}
+
 // flagMark returns the one-cell marker for a row. When the themed flag glyph
 // is empty, falling back to a space preserves the column width so flagged and
 // unflagged rows stay aligned. A themed glyph should be single-width.
@@ -136,31 +153,34 @@ func flagMark(flagged bool) string {
 	return glyphFlag
 }
 
-// renderFlowRow formats one traffic-list row with its flag mark, colored
-// status code, title (with any payload), and response size.
+// renderFlowRow reserves status, response size, and actual capture protocol
+// before spending remaining cells on the request target and attack payload.
 func (m Model) renderFlowRow(f *capture.Flow, selected bool, w int) string {
+	if w < 1 {
+		return ""
+	}
 	mark := flagMark(f.Flagged)
 	code := fmt.Sprintf("%-4s", codeText(f))
-	title := rowTitle(f)
 	size := humanSize(respSize(f))
-
+	if size == "" {
+		size = "—"
+	}
+	size = strings.Repeat(" ", max(0, 8-ansi.StringWidth(size))) + size
+	protocol := sanitizeCaptureText(string(f.Protocol))
+	protocol += strings.Repeat(" ", max(0, 9-ansi.StringWidth(protocol)))
+	prefix := mark + " " + code + " " + size + " " + protocol
+	titleWidth := w - ansi.StringWidth(prefix) - 1
+	title := ""
+	if titleWidth > 0 {
+		title = " " + ansi.Truncate(rowTitle(f), titleWidth, "…")
+	}
 	if selected {
-		// Plain text under a reverse highlight: embedding SGR colors here would
-		// end the reverse at the first reset and break the highlight.
-		plain := mark + " " + code + " " + title
-		if size != "" {
-			plain += "  " + size
-		}
-		return selectedStyle.Render(truncate(plain, w))
+		// Keep the reverse highlight intact. Nested SGR resets would end it.
+		return selectedStyle.Render(ansi.Truncate(prefix+title, w, "…"))
 	}
-
-	mk := mark
 	if f.Flagged {
-		mk = flagStyle.Render(mark)
+		mark = flagStyle.Render(mark)
 	}
-	seg := mk + " " + codeStyle(f).Render(code) + " " + title
-	if size != "" {
-		seg += "  " + dimStyle.Render(size)
-	}
-	return ansi.Truncate(seg, w, "…")
+	row := mark + " " + codeStyle(f).Render(code) + " " + dimStyle.Render(size) + " " + protocol + title
+	return ansi.Truncate(row, w, "…")
 }

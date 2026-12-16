@@ -35,14 +35,15 @@ This guide shows you how to customize themes and keybindings in `cli-capture`. I
    }
    ```
 
-3. Start `cli-capture` and press `?` to verify the help overlay reflects your updated leader key and bindings. Any invalid key, color, or action stops startup with an error specifying the file.
+3. Start `cli-capture` and press your leader followed by `?` (`Ctrl+G ?` in this example) to verify the help overlay reflects your updated leader key and bindings. Any invalid key, color, or action stops startup with an error specifying the file.
 
-## Change the leader key for `tmux` or `readline`
+## Change the leader key
 
-If your target app needs `Ctrl+A`, move the leader key without changing other bindings.
+The default leader is `Ctrl+Space`. If your terminal or multiplexer captures `Ctrl+Space`, or you prefer the old `Ctrl+A` leader, move the leader without changing other bindings.
 
-1. Set `keys.leader` in `config.json` to another control key such as `"ctrl+g"` or `"ctrl+b"`, or pass `-leader ctrl+g` on the command line for one run.
-2. Confirm `Ctrl+A` now passes straight through to the left terminal pane.
+1. Pass `-leader ctrl+g` (or `-leader ctrl+a` for the old leader) on the command line for one run, or set `keys.leader` in `config.json` to keep the change. The flag overrides the file.
+2. Press the new leader followed by `?` and confirm that the help overlay and footer hints show the new key.
+3. If startup reports that a key conflicts with the leader, unbind that action in its context with `"none"`, or choose another leader.
 
 ## Layer presets per run
 

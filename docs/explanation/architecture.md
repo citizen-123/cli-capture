@@ -22,9 +22,17 @@ Transparent mode solves that gap on Linux because kernel-level redirects capture
 
 ## Why TLS interception uses a per-launch local CA
 
-Decrypting HTTPS traffic requires a man-in-the-middle Certificate Authority (CA). On first run, `cli-capture` generates a local CA keypair in `~/.cli-capture/ca.pem`. For each intercepted TLS connection, the proxy generates and caches a leaf certificate matching the requested SNI, signed by that local CA.
+Decrypting HTTPS traffic requires a man-in-the-middle Certificate Authority (CA). On first run, `cli-capture` generates a local CA certificate in `~/.cli-capture/ca.pem` and its private key in `~/.cli-capture/ca.key`. For each intercepted TLS connection, the proxy generates and caches a leaf certificate matching the requested SNI, signed by that local CA.
 
 The target process accepts certificates from the local CA because `cli-capture` injects client-specific trust variables (`SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, and `GIT_SSL_CAINFO`) into the child environment only. Nothing in the host operating system's global trust store changes. The deliberate boundary of this model is certificate pinning: binaries that pin a specific server key or read only the OS trust store refuse the synthetic leaf certificate by design. Hosts that must not be decrypted can still be tunneled blind via `-no-mitm`.
+
+## Security boundaries
+
+A capture holds credentials and request bodies in plain text, so `cli-capture` limits who can reach the proxy and how much it keeps.
+
+- **Loopback-only listeners.** The proxy and transparent listeners accept only a numeric loopback address. Another machine on the network cannot use the proxy or read the traffic it decrypts. Hostnames are rejected because a name can resolve to a different address between the check and the bind.
+- **Retention budgets.** Byte budgets apply per message, per flow, and to the whole capture, which keeps at most 2,048 flows. Traffic beyond a budget still reaches its destination, but the stored copy is cut and marked truncated, and the oldest flows are dropped first. This keeps a long or hostile stream from exhausting memory. `-load` applies the same budgets to session files. See [Capture retention limits](../reference/protocols-and-exports.md#capture-retention-limits) for the values.
+- **Descriptor-passed CA in transparent mode.** With `-transparent-apply`, `cli-capture` runs as root and keeps its data directory root-owned and private, while the target runs as an unprivileged UID. Instead of reading `ca.pem` from that directory, the target inherits an open read-only descriptor for the certificate, and its CA variables point to `/proc/self/fd/3`. The target never gains access to the CA private key or the rest of the data directory.
 
 ## Two post-TLS protocol paths
 
@@ -72,7 +80,8 @@ target CLI ──stdin/stdout──▶  [PTY]  ──▶ terminal buffer ──�
 - The proxy spawns one goroutine per accepted connection.
 - `capture.Store` guards shared flow state with a mutex and emits change events on a channel.
 - The `bubbletea` program consumes store events as `tea.Msg` values, preserving a single-writer UI loop where rendering code never mutates proxy internals directly.
-- When interception pauses a flow, the intercept queue blocks only that connection's handler goroutine on a per-flow channel until the user forwards, edits, or drops it.
+- When interception pauses a message, the intercept queue blocks only that connection's handler goroutine until the user forwards, edits, or drops it. Later pauses queue in arrival order, and the UI acts on one held message at a time without moving keyboard focus.
+- Resends and Repeater attacks run on one background worker with a cancellable context. The worker reports progress to the UI as messages. The UI loop never waits on the network. On quit, `cli-capture` cancels the worker and waits for it to exit.
 
 ## Why `-shell` leaves the command name unquoted
 

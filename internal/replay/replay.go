@@ -6,6 +6,7 @@ package replay
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -21,8 +22,9 @@ import (
 var client = &http.Client{Timeout: 30 * time.Second}
 
 // Resend reconstructs the request from f and sends it again, returning the
-// newly captured flow. The original flow is left untouched.
-func Resend(f *capture.Flow) (*capture.Flow, error) {
+// newly captured flow. The original flow is left untouched. Cancelling ctx
+// stops the request.
+func Resend(ctx context.Context, f *capture.Flow) (*capture.Flow, error) {
 	if f == nil || f.Request == nil {
 		return nil, fmt.Errorf("replay: flow has no request to resend")
 	}
@@ -54,7 +56,7 @@ func Resend(f *capture.Flow) (*capture.Flow, error) {
 	}
 	url := scheme + "://" + f.ServerAddr + f.Request.Meta["path"]
 
-	req, err := http.NewRequest(method, url, bytes.NewReader(wireBody))
+	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(wireBody))
 	if err != nil {
 		return nil, err
 	}

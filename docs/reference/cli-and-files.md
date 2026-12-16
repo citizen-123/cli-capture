@@ -16,7 +16,7 @@ Arguments after `--` specify the target executable and its arguments. When omitt
 | Flag | Default | Description |
 |---|---|---|
 | `-shell` | `false` | Runs the target through `$SHELL -ic` so aliases, shell functions, and rc-file `PATH` entries resolve. |
-| `-listen <addr>` | `127.0.0.1:0` | Proxy listen address. Port `0` binds an ephemeral local port. |
+| `-listen <addr>` | `127.0.0.1:0` | Proxy listen address. Must be a numeric loopback IP, such as `127.0.0.1` or `[::1]`. Port `0` binds an ephemeral local port. |
 | `-dir <path>` | `~/.cli-capture` | Data directory storing the CA, sessions, exports, and log file. |
 | `-config <files>` | `~/.config/cli-capture/config.json` | Config file paths or preset names. Repeatable and comma-separated. Merges left to right. |
 | `-theme <name>` | `dark` | Built-in theme (`dark`, `light`, `high-contrast`, or `none`). Overrides config files. |
@@ -26,8 +26,8 @@ Arguments after `--` specify the target executable and its arguments. When omitt
 | `-mitm <specs>` | all hosts | Comma-separated specs selecting TLS hosts to decrypt. |
 | `-no-mitm <specs>` | none | Comma-separated specs tunneled blind without TLS decryption. Still logged as flows. |
 | `-load <file>` | none | Preloads a saved JSON capture session into the traffic list at startup. |
-| `-leader <key>` | `ctrl+a` | Prefix key for global commands (`ctrl+a` through `ctrl+z`, excluding `ctrl+i` and `ctrl+m`, or `ctrl+space`). |
-| `-transparent <addr>` | disabled | Starts a Linux transparent-redirect listener on `<addr>` (requires root and nftables or iptables). |
+| `-leader <key>` | `ctrl+space` | Prefix key for global commands (`ctrl+space`, or `ctrl+a` through `ctrl+z` excluding `ctrl+i` and `ctrl+m`). Overrides `keys.leader` in the configuration. |
+| `-transparent <addr>` | disabled | Starts a Linux transparent-redirect listener on `<addr>`, which must be a numeric loopback IP (requires root and nftables or iptables). |
 | `-transparent-uid <uid>` | `-1` | Non-root UID assigned to the target process and matched by transparent redirect rules when `-transparent-apply` is set. |
 | `-transparent-apply` | `false` | Installs and removes kernel redirect rules automatically (requires root and rejects UID `0`). Without this flag, redirect commands are logged only. |
 | `-version` | `false` | Prints version metadata and exits. |
@@ -54,17 +54,20 @@ All runtime artifacts reside under `-dir` (`~/.cli-capture` by default).
 
 | File | Producer | Contents |
 |---|---|---|
-| `ca.pem` | First run | Local MITM CA certificate and private key. |
+| `ca.pem` | First run | Local MITM CA certificate. |
+| `ca.key` | First run | Private key of the local CA. |
 | `cli-capture.log` | Every run | Startup summary (merged configs, theme, leader, listen address, scope/MITM policy, transparent commands). |
-| `session.json` | `Ctrl+A s` / `:w` | Indented JSON archive of all captured flows and flag states. Reloadable via `-load`. |
-| `capture.har` | `Ctrl+A h` / `:export har` | HAR 1.2 export of all captured flows. |
-| `flagged.txt` | `Ctrl+A f` / `:export flagged` | Plain-text dump of all flagged flows. |
+| `session.json` | `Ctrl+Space s` / `:w` | Indented JSON archive of all captured flows and flag states. Reloadable via `-load`. |
+| `capture.har` | `Ctrl+Space h` / `:export har` | HAR 1.2 export of all captured flows. |
+| `flagged.txt` | `Ctrl+Space f` / `:export flagged` | Plain-text dump of all flagged flows. |
 | `flow-<id>.txt` | `s` in detail view | Plain-text dump of one flow. |
 | `flow-<id>.curl` | `c` in traffic pane / `:curl` | Runnable `curl` command reproducing one flow. |
 
 ## Constraints
 
+- `-listen` and `-transparent` reject any address that is not a numeric loopback IP. Hostnames such as `localhost` are rejected too.
 - `-transparent-uid` must not be `0` when `-transparent-apply` is enabled.
+- With `-transparent-apply`, the data directory must be root-owned and private. The target cannot read it, so it receives the CA certificate as an inherited file descriptor and its CA variables point to `/proc/self/fd/3`.
 - Specifying `-scope`, `-exclude`, `-mitm`, or `-no-mitm` multiple times retains only the final value.
 - All export files contain unredacted headers, cookies, tokens, and request bodies.
 

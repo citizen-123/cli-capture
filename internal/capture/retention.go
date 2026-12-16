@@ -1,7 +1,6 @@
 package capture
 
 import (
-	"errors"
 	"sort"
 )
 
@@ -292,9 +291,7 @@ func cloneFlow(f *Flow) *Flow {
 		Truncated:  f.Truncated,
 		Request:    cloneMessage(f.Request),
 		Response:   cloneMessage(f.Response),
-	}
-	if f.Err != nil {
-		out.Err = errors.New(f.Err.Error())
+		Err:        f.Err, // errors are immutable, and sharing one keeps error matching
 	}
 	if len(f.Messages) != 0 {
 		out.Messages = make([]*Message, len(f.Messages))
