@@ -4,7 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -151,13 +152,13 @@ func rawMessage(m *capture.Message, protocol capture.Protocol, width int) string
 
 func renderMessage(m *capture.Message, width int, expand bool) string {
 	var b strings.Builder
-	for _, k := range sortedKeys(m.Headers) {
+	for _, k := range slices.Sorted(maps.Keys(m.Headers)) {
 		for _, v := range m.Headers[k] {
 			fmt.Fprintf(&b, "%s: %s\n", sanitizeCaptureText(k), sanitizeCaptureText(v))
 		}
 	}
 	if len(m.Meta) > 0 {
-		for _, k := range sortedKeys2(m.Meta) {
+		for _, k := range slices.Sorted(maps.Keys(m.Meta)) {
 			if k == "method" || k == "path" || k == "status" {
 				continue // already in the summary/title
 			}
@@ -456,22 +457,4 @@ func dash(s string) string {
 		return "-"
 	}
 	return s
-}
-
-func sortedKeys(h map[string][]string) []string {
-	keys := make([]string, 0, len(h))
-	for k := range h {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
-func sortedKeys2(m map[string]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }

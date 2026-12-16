@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -72,7 +74,7 @@ func requestLine(f *capture.Flow) string {
 }
 
 func writeMessageText(b *strings.Builder, m *capture.Message) {
-	for _, k := range sortedKeys(m.Headers) {
+	for _, k := range slices.Sorted(maps.Keys(m.Headers)) {
 		for _, v := range m.Headers[k] {
 			fmt.Fprintf(b, "%s: %s\n", k, v)
 		}

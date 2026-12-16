@@ -3,6 +3,8 @@ package export
 import (
 	"encoding/base64"
 	"encoding/json"
+	"maps"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -142,7 +144,7 @@ func responseContent(body []byte, mimeType string) harContent {
 
 func harHeaders(m *capture.Message) []harNVP {
 	out := []harNVP{}
-	for _, k := range sortedKeys(m.Headers) {
+	for _, k := range slices.Sorted(maps.Keys(m.Headers)) {
 		for _, v := range m.Headers[k] {
 			out = append(out, harNVP{Name: k, Value: v})
 		}
