@@ -101,6 +101,30 @@ func TestPumpWSCapturesAndTampers(t *testing.T) {
 	}
 }
 
+func TestInjectWaitsForAFragmentedMessageToFinish(t *testing.T) {
+	var toServer bytes.Buffer
+	server := bufio.NewReadWriter(bufio.NewReader(&bytes.Buffer{}), bufio.NewWriter(&toServer))
+	client := bufio.NewReadWriter(bufio.NewReader(&bytes.Buffer{}), bufio.NewWriter(&bytes.Buffer{}))
+	s := &wsSession{client: client, server: server, flow: capture.NewFlow("c", "s:443")}
+	first := &wsFrame{Fin: false, Opcode: opText, Payload: []byte("par")}
+	if err := s.writeFrame(capture.ClientToServer, first.encode(), nil, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Inject(capture.ClientToServer, WSText, []byte("x")); !errors.Is(err, errWSMidMessage) {
+		t.Fatalf("inject inside a fragmented message = %v, want errWSMidMessage", err)
+	}
+	if err := s.Inject(capture.ClientToServer, opPing, nil); err != nil {
+		t.Fatalf("control frames may sit between fragments: %v", err)
+	}
+	last := &wsFrame{Fin: true, Opcode: opContinuation, Payload: []byte("t")}
+	if err := s.writeFrame(capture.ClientToServer, last.encode(), nil, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Inject(capture.ClientToServer, WSText, []byte("x")); err != nil {
+		t.Fatalf("inject after the message finished: %v", err)
+	}
+}
+
 func TestSessionInject(t *testing.T) {
 	var toServer, toClient bytes.Buffer
 	server := bufio.NewReadWriter(bufio.NewReader(&bytes.Buffer{}), bufio.NewWriter(&toServer))

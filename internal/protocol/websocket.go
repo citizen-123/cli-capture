@@ -25,17 +25,29 @@ type wsSession struct {
 	flow           *capture.Flow
 	touch          func()
 	closes         atomic.Int32 // Close frames forwarded, one per direction
+	cfrag, sfrag   bool         // a fragmented message toward that peer is unfinished; guarded by its mutex
 }
+
+var errWSMidMessage = errors.New("cannot start a WebSocket message inside a fragmented one")
 
 // writeFrame records a delivered data frame before releasing its destination's
 // write lock. Notifications run afterward so observers can safely inject. A
 // frame too large to parse passes its payload as wire, which is copied after b.
 func (s *wsSession) writeFrame(dir capture.Direction, b []byte, wire io.Reader, wireLen uint64, msg *capture.Message) error {
-	dst, mu := s.server, &s.smu
+	dst, mu, frag := s.server, &s.smu, &s.sfrag
 	if dir == capture.ServerToClient {
-		dst, mu = s.client, &s.cmu
+		dst, mu, frag = s.client, &s.cmu, &s.cfrag
 	}
 	mu.Lock()
+	// RFC 6455 allows only control frames between the fragments of a message.
+	opcode, fin := b[0]&0x0f, b[0]&0x80 != 0
+	if *frag && (opcode == opText || opcode == opBinary) {
+		mu.Unlock()
+		return errWSMidMessage
+	}
+	if !isWSControl(opcode) {
+		*frag = !fin
+	}
 	n, err := dst.Write(b)
 	if err == nil && n != len(b) {
 		err = io.ErrShortWrite
