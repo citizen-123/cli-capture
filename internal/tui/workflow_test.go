@@ -393,6 +393,17 @@ func TestInjectionKeepsTheEditorUntilTheFrameIsWritten(t *testing.T) {
 		t.Fatal("written frame left the editor open")
 	}
 
+	// An editor put aside by pause inspection closes too.
+	m.editing, m.injecting, m.injectID = true, true, "s"
+	m.ta.SetValue("aside")
+	m.pauseReturn = &foregroundState{editing: true, injecting: true, injectID: "s", ta: m.ta}
+	m.editing, m.injecting = false, false
+	next, _ = m.Update(injectDoneMsg{id: "s", draft: "aside", dir: capture.ClientToServer})
+	if m = next.(Model); m.pauseReturn.editing || m.pauseReturn.injecting {
+		t.Fatal("a sent draft waits behind pause inspection for a second send")
+	}
+	m.pauseReturn = nil
+
 	// A done message for another draft leaves the current editor alone.
 	m.editing, m.injecting, m.injectID = true, true, "s"
 	m.ta.SetValue("newer")

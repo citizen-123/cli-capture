@@ -345,6 +345,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.editing, m.injecting = false, false
 			m.ta.Blur()
 		}
+		// Pause inspection may have put the editor aside. Close it there too,
+		// or Esc would bring back the sent draft for a second send.
+		if s := m.pauseReturn; s != nil && s.editing && s.injecting && s.injectID == msg.id && s.ta.Value() == msg.draft {
+			s.editing, s.injecting = false, false
+			s.ta.Blur()
+		}
 		return m, nil
 
 	case eventMsg:
@@ -799,6 +805,7 @@ func (m Model) onEditKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case ActEditorSend:
 		if m.injecting {
 			if m.injectPending {
+				m.status = "previous frame is still being written"
 				return m, nil
 			}
 			cmd, err := m.doInject()
@@ -851,9 +858,12 @@ func (m Model) onEditKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.editing = false
 		m.injecting = false
 		m.ta.Blur()
-		if m.paused != nil {
+		switch {
+		case m.paused != nil:
 			m.status = "Editor closed; message remains held"
-		} else {
+		case m.injectPending:
+			m.status = "Editor closed; the sent frame is still being written"
+		default:
 			m.status = "cancelled"
 		}
 		return m, nil
