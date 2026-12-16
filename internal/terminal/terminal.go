@@ -2,16 +2,15 @@
 // pane can display, and turns stateful keyboard, paste, and mouse input back
 // into the protocol selected by the child.
 //
-// VT, the sole implementation, wraps charmbracelet/x/vt: a real cell-grid
-// VT100/xterm emulator with absolute cursor positioning, scroll regions, and
-// an alternate screen buffer, so full-screen TUI targets (vim, htop, claude)
-// render correctly — not just simple line-oriented shell output.
+// VT wraps charmbracelet/x/vt, a cell-grid VT100/xterm emulator supporting
+// absolute cursor positioning, scroll regions, and an alternate screen buffer.
+// Full-screen TUI targets like vim, htop, and claude render accurately alongside
+// ordinary line-oriented shell output.
 //
-// The package exposes that behavior through the Emulator interface rather
-// than the concrete type. That seam is what made swapping the underlying
-// emulator library (hinshun/vt10x → charmbracelet/x/vt, when the former went
-// unmaintained) a contained change: internal/tui only ever depends on
-// Emulator, never on the library underneath it.
+// The package exposes that behavior through the Emulator interface rather than
+// the concrete type. Keeping the interface separate made swapping the
+// underlying emulator library from hinshun/vt10x to charmbracelet/x/vt a
+// contained change, because internal/tui depends only on Emulator.
 package terminal
 
 // CursorKey identifies an unmodified cursor key whose byte sequence depends on
@@ -25,8 +24,8 @@ const (
 	CursorLeft
 )
 
-// Emulator consumes PTY bytes and renders a viewport of the given size, and
-// turns input over that viewport back into the protocol selected by the
+// Emulator consumes PTY bytes and renders a viewport at the requested size. It
+// also turns input over that viewport back into the protocol selected by the
 // emulated child.
 type Emulator interface {
 	Write(p []byte) (int, error)
@@ -43,8 +42,8 @@ type Emulator interface {
 	Close() error
 	// ForwardMouse translates a mouse event landing on the pane's content
 	// grid into the terminal's native mouse-reporting protocol and feeds it
-	// to the emulated child. Whether anything is actually sent — and in
-	// which encoding — is entirely the emulator's call: a child that never
+	// to the emulated child. Whether anything is actually sent, and in
+	// which encoding, is entirely the emulator's call: a child that never
 	// opted into mouse tracking via DECSET gets nothing at all, so callers
 	// don't need to ask first whether forwarding is safe.
 	ForwardMouse(ev MouseEvent)

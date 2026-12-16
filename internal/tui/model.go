@@ -1,7 +1,7 @@
 // Package tui is the split-pane front end: left pane hosts the target's
 // terminal, right pane shows captured flows and the intercept controls. It is a
-// standard bubbletea Elm loop — the single writer of UI state — and it never
-// touches proxy internals directly, only the capture.Store and intercept.Engine.
+// standard bubbletea Elm loop (the UI state writer) and it never
+// touches proxy internals directly, only the capture store and intercept engine.
 package tui
 
 import (
@@ -33,9 +33,9 @@ const (
 	focusTraffic
 )
 
-// Paused is the notification that one message is held awaiting a decision. Its
-// token resolves this exact pause even when the flow has another paused message;
-// Msg.Raw seeds the editor.
+// Paused notifies the UI that one message is awaiting a decision. Its token
+// resolves this exact pause even when the flow has another paused message, and
+// the raw message bytes seed the editor.
 type Paused struct {
 	Token intercept.PauseToken
 	Flow  *capture.Flow
@@ -90,8 +90,8 @@ type Model struct {
 	status        string
 	// mouseCapture tracks whether cli-capture is asking bubbletea to report
 	// mouse events. Capturing the mouse steals native terminal-emulator text
-	// selection/copy-paste, so the operator needs a way to hand it back
-	// without restarting — see the leader mouse-capture command.
+	// selection and copy-paste. The leader mouse-capture command lets the
+	// operator turn it off without restarting.
 	mouseCapture bool
 	keys         KeyMap // key → action bindings; zero value means the defaults
 }
@@ -136,8 +136,8 @@ func New(store *capture.Store, engine *intercept.Engine, target *runner.Target, 
 		ci:          newCommandLine(),
 		splitRatio:  0.5,
 		sessionPath: sessionPath,
-		// main.go starts the tea.Program with tea.WithMouseCellMotion(); this
-		// mirrors that so the mouse-capture toggle's first press turns capture off.
+		// main.go starts the bubbletea program with mouse cell motion enabled.
+		// Mirror that here so the first toggle press turns capture off.
 		mouseCapture: true,
 		status:       "? for help · Ctrl+A w switch pane · Ctrl+A < > resize · Ctrl+A i arm intercept · Ctrl+A q quit",
 	}
@@ -286,7 +286,7 @@ func (m Model) exportCurlSelected() string {
 	return "wrote curl to " + path
 }
 
-// --- messages ---
+// Messages.
 
 type eventMsg capture.Event
 type ptyMsg struct{}
@@ -324,7 +324,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case eventMsg:
 		m.flows = m.store.List()
 		if m.viewing && m.viewFlow != nil {
-			// Keep the detail view live as a streaming flow accrues messages.
+			// Keep the detail view live as a streaming flow receives new messages.
 			m.vp.SetContent(wrapDetail(m.viewFlow, m.vp.Width))
 		}
 		return m, waitEvent(m.feeds.Events)
@@ -376,7 +376,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // onHelpKey handles keys while the help overlay is open: it is modal, so keys
-// don't fall through — esc/q/? close it, Ctrl+Q still quits. The body is far
+// don't pass through, esc/q/? close it, Ctrl+Q still quits. The body is far
 // taller than a terminal, so j/k/G/gg scroll it; without that the ':' command
 // section near the bottom would be unreachable.
 func (m Model) onHelpKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -405,7 +405,7 @@ func (m Model) onHelpKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 // onFilterKey handles keys while the flow-list filter is being edited. Enter
-// applies and keeps the filter; Esc clears it; other keys edit the query live.
+// applies and keeps the filter, Esc clears it, and other keys edit the query live.
 func (m Model) onFilterKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch k.Type {
 	case tea.KeyEnter:
@@ -519,7 +519,7 @@ func (m Model) onKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	// Traffic pane. Interception toggles also live here as plain letters because
+	// Traffic pane. Interception toggles are also bound here as plain letters because
 	// this pane never forwards keystrokes to the target.
 	key := k.String()
 	act := m.km().Action(ctxTraffic, key)
@@ -536,7 +536,7 @@ func (m Model) onKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		switch key {
-		case "g": // gg → first flow, or row {count} — vim's 5gg is line 5
+		case "g": // gg → first flow, or row {count}, vim's 5gg is line 5
 			if !m.pendingG {
 				m.pendingG = true
 				return m, nil
@@ -628,7 +628,7 @@ func (m Model) onKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 // enterInject opens the editor to compose a WebSocket frame to inject into a
-// live session, in the given direction.
+// live session, in the specified direction.
 func (m *Model) enterInject(dir capture.Direction) {
 	f := m.selectedFlow()
 	if f == nil {
@@ -713,11 +713,9 @@ func (m Model) leaderCommand(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 // toggleMouseCapture flips whether cli-capture asks bubbletea to report mouse
-// events. Capturing steals the terminal emulator's own text selection and
-// copy-paste, so this is the re-entrant escape hatch: toggle off to select
-// text natively, then toggle back on — no restart needed either way, since
-// EnableMouseCellMotion/DisableMouse just re-issue the DECSET/DECRST
-// sequences bubbletea already knows how to send.
+// events. Capturing steals native text selection and copy-paste, so the
+// operator can toggle it off for native selection and back on without
+// restarting via EnableMouseCellMotion and DisableMouse.
 func (m Model) toggleMouseCapture() (tea.Model, tea.Cmd) {
 	m.mouseCapture = !m.mouseCapture
 	if m.mouseCapture {
@@ -839,16 +837,16 @@ func (m *Model) sizeEditor() {
 
 // paneBoxWidths returns the on-screen widths of the two pane boxes, border
 // included, split by splitRatio and summing to EXACTLY m.width. lipgloss draws
-// a border column on both sides of both panes — four columns in all — so the
+// a border column on both sides of both panes (four columns in all) so the
 // two boxes, not their content, are what must fit m.width. Charging only two
 // border columns (the old leftPaneWidth + rightPaneWidth == m.width-2) made the
-// joined row m.width+2 wide, wrapping every pane line and sliding the layout —
-// and every mouse row — down the screen. mouse hit-testing (paneRects) reads
-// the same split, so clicks land on the row actually drawn.
+// joined row m.width+2 wide, wrapping every pane line and sliding the layout,
+// and every mouse row, down the screen. mouse hit-testing (paneRects) reads
+// the same split, so clicks hit the row actually drawn.
 func (m Model) paneBoxWidths() (left, right int) {
 	left = int(float64(m.width) * m.splitRatio)
 	// Keep a border plus at least one content column in each pane at any
-	// ratio/width, so neither box collapses into its own borders.
+	// ratio/width, so neither box shrinks to zero content width.
 	if left < 3 {
 		left = 3
 	}
@@ -964,7 +962,7 @@ func (m Model) renderTraffic(w, h int) string {
 	if m.sort != sortNone {
 		header += " ↕" + m.sort.String()
 	}
-	// Pending vim motion (a count like "12" or a lone "g" awaiting the second).
+	// Pending vim motion (a count like "12" or a bare "g" awaiting the second).
 	if m.count > 0 {
 		header += fmt.Sprintf("  %d", m.count)
 	} else if m.pendingG {
@@ -973,9 +971,8 @@ func (m Model) renderTraffic(w, h int) string {
 	b.WriteString(titleStyle.Render(header) + "\n")
 
 	// Reserve lines for the header, the optional filter line, and the paused
-	// prompt, so the scrollable list gets the remaining rows. trafficRowLayout
-	// is the same accounting clickedFlowIndex uses to map a mouse click back
-	// onto a row, so the two can't drift apart.
+	// prompt. The scrollable list uses the remaining rows. trafficRowLayout
+	// shares this accounting with clickedFlowIndex so clicks match drawn rows.
 	filterLineShown := m.filtering || m.fi.Value() != ""
 	if filterLineShown {
 		b.WriteString(truncate(m.fi.View(), w) + "\n")
@@ -985,7 +982,7 @@ func (m Model) renderTraffic(w, h int) string {
 	}
 	_, listRows := trafficRowLayout(h, filterLineShown, m.cmdline, m.paused != nil)
 
-	// Slide the window so the selection stays visible (the missing scroll).
+	// Slide the window so the selection remains visible.
 	sel := clampIndex(m.selected, len(vis))
 	start := 0
 	if sel >= listRows {

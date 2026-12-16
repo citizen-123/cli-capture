@@ -1,0 +1,31 @@
+# Configuration file for `prek`, a git hook framework written in Rust.
+# See https://prek.j178.dev for more information.
+#:schema https://www.schemastore.org/prek.json
+
+default_install_hook_types = ["pre-commit", "commit-msg"]
+default_stages = ["pre-commit"]
+
+[[repos]]
+repo = "builtin"
+hooks = [
+    { id = "trailing-whitespace" },
+    { id = "end-of-file-fixer" },
+    { id = "check-added-large-files" },
+]
+
+[[repos]]
+repo = "https://github.com/commit-check/commit-check"
+rev = "v2.28.0"
+hooks = [
+    { id = "check-message", stages = ["commit-msg"] },
+    { id = "check-branch" },
+]
+
+[[repos]]
+repo = "local"
+hooks = [
+    { id = "golangci-lint", name = "golangci-lint", language = "system", entry = "golangci-lint run", types = ["go"], pass_filenames = false },
+    { id = "alint", name = "alint", language = "system", entry = "alint check", pass_filenames = false },
+    { id = "vale", name = "vale", language = "system", entry = "vale", types_or = ["markdown", "go"] },
+    { id = "vale-commit-msg", name = "vale (commit-msg)", language = "system", entry = "vale", stages = ["commit-msg"] },
+]

@@ -8,8 +8,8 @@ import (
 )
 
 // TestFrameRoundTrip encodes then decodes frames across the three length
-// encodings (7-bit, 16-bit, 64-bit) and both masking states, asserting the
-// payload survives intact.
+// encodings (7-bit, 16-bit, 64-bit) and both masking states, verifying the
+// payload round-trips intact.
 func TestFrameRoundTrip(t *testing.T) {
 	cases := []struct {
 		name    string

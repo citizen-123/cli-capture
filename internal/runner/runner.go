@@ -17,8 +17,8 @@ import (
 )
 
 // ErrTargetNotFound reports that a target name did not resolve to an
-// executable on $PATH. Callers match it with errors.Is to offer the remedy
-// their interface actually provides.
+// executable on $PATH. Callers match it with error inspection to offer the
+// remedy their interface actually provides.
 var ErrTargetNotFound = errors.New("not found in $PATH")
 
 // Target is a running child process attached to a PTY.
@@ -28,10 +28,11 @@ type Target struct {
 	done chan error
 }
 
-// ProxyEnv augments base (typically os.Environ()) with the variables that make
-// well-behaved HTTP(S) clients route through proxyAddr and trust the MITM CA at
-// caFile. The long tail of CA vars covers the common runtimes (curl, Python
-// requests, Node, git) whose trust stores are configured differently.
+// ProxyEnv augments base (typically the current process environment) with the
+// variables that make well-behaved HTTP(S) clients route through proxyAddr and
+// trust the MITM CA at caFile. The long tail of CA vars covers the common
+// runtimes (curl, Python requests, Node, git) whose trust stores are configured
+// differently.
 func ProxyEnv(base []string, proxyAddr, caFile string) []string {
 	proxyURL := "http://" + proxyAddr
 	inject := map[string]string{
@@ -76,23 +77,24 @@ func LoginShell() []string {
 }
 
 // ShellCommand wraps argv into an interactive-shell invocation so that shell
-// functions, aliases, and rc-file PATH entries resolve — things exec.LookPath
-// cannot see. Returns e.g. {"/bin/zsh", "-i", "-c", "claude-as 'alt'"}.
+// functions, aliases, and rc-file PATH entries resolve when direct PATH lookup
+// cannot see them. It returns an argv slice invoking the user's shell with
+// -i -c and the quoted command string.
 //
-// Escape hatch: this deliberately builds a shell command string, waiving the
-// "pass args separately, never through a shell" default. The waiver *is* the
-// feature — resolving a name only the user's shell knows requires the user's
-// shell. The string is assembled from the user's own argv typed at their own
-// terminal, so no privilege or trust boundary is crossed, and it is opt-in
-// (-shell): the default path stays exec-direct with zero shell parsing.
+// Escape hatch: this deliberately builds a shell command string instead of
+// passing arguments directly to exec. That opt-in behavior is the feature
+// because resolving a name only the user's shell knows requires running that
+// shell. The string comes from the user's own argv typed at their own terminal.
+// No privilege or trust boundary is crossed. It requires the -shell flag, and
+// the default path uses direct exec with zero shell parsing.
 func ShellCommand(argv []string) []string {
 	if len(argv) == 0 {
 		return LoginShell()
 	}
-	// argv[0] stays bare when it is a plain word. This is load-bearing: in zsh,
-	// quoting any part of a word suppresses alias expansion, so a quoted
-	// 'claude-as' would still find a function but silently miss a user's alias.
-	// The charset is narrow enough that a bare argv[0] cannot carry a
+	// argv[0] remains bare when it is a plain word. In zsh, quoting any part of
+	// a word suppresses alias expansion. A quoted command name would still find
+	// a function, yet it would silently miss a user's alias. The allowed
+	// charset is narrow enough that a bare argv[0] cannot contain a
 	// metacharacter.
 	parts := make([]string, 0, len(argv))
 	if plainWord.MatchString(argv[0]) {
@@ -100,20 +102,18 @@ func ShellCommand(argv []string) []string {
 	} else {
 		parts = append(parts, shellquote.Single(argv[0]))
 	}
-	// Arguments are always quoted, so they stay literal words — no glob, no
-	// word-splitting, no command substitution.
+	// Arguments are always quoted so the shell treats every byte literally.
 	for _, a := range argv[1:] {
 		parts = append(parts, shellquote.Single(a))
 	}
 	return append(LoginShell(), "-i", "-c", strings.Join(parts, " "))
 }
 
-// plainWord matches a command name safe to leave unquoted: no shell
-// metacharacters, no whitespace.
+// plainWord matches a command name made only of safe unquoted characters.
 var plainWord = regexp.MustCompile(`^[A-Za-z0-9_.:@%+=/-]+$`)
 
 // Start launches argv[0] with argv[1:] under a PTY, using env for its
-// environment. Read/write child I/O via the returned Target.Pty.
+// environment. Read and write child I/O via the returned Pty field.
 func Start(argv []string, env []string) (*Target, error) {
 	return start(argv, env, nil)
 }
@@ -159,7 +159,7 @@ func command(argv []string, env []string, credentials *UserCredentials) (*exec.C
 		return nil, fmt.Errorf("runner: empty command")
 	}
 	// Resolve up front so the caller can tell an unresolvable name apart from a
-	// PTY failure and suggest the remedy — exec's own "executable file not
+	// PTY failure and suggest the remedy, exec's own "executable file not
 	// found" says nothing about aliases and functions, which is what the name
 	// usually turns out to be. The remedy itself is CLI wording, so it stays in
 	// the command layer.
@@ -182,7 +182,7 @@ func (t *Target) Resize(rows, cols uint16) error {
 // Wait blocks until the child exits.
 func (t *Target) Wait() error { return <-t.done }
 
-// Close terminates the child and releases the PTY.
+// Close kills the child process and releases the PTY.
 func (t *Target) Close() error {
 	if t.Cmd.Process != nil {
 		_ = t.Cmd.Process.Kill()

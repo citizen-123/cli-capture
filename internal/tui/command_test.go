@@ -12,9 +12,9 @@ import (
 	"github.com/citizen-123/cli-capture/internal/runner"
 )
 
-// modelWithFlows builds a traffic-pane model with n flows. The text inputs must
-// come from their constructors: a zero textinput.Model has no blink context, so
-// Focus() panics on it.
+// modelWithFlows builds a traffic-pane model with n flows. Text inputs must be
+// initialized with their constructors because a zero-value input has no blink
+// context, so Focus() panics on it.
 func modelWithFlows(n int) Model {
 	m := Model{focus: focusTraffic, fi: newFilter(), ci: newCommandLine()}
 	for i := 0; i < n; i++ {
@@ -24,7 +24,7 @@ func modelWithFlows(n int) Model {
 }
 
 // key builds a KeyMsg the way bubbletea delivers a printable keystroke, so
-// k.String() matches what dispatch reads.
+// the key's String() result matches what dispatch reads.
 func key(s string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)} }
 
 func press(t *testing.T, m Model, keys ...string) Model {
@@ -154,7 +154,7 @@ func modelWithHosts(hosts ...string) Model {
 }
 
 func TestHostMotions(t *testing.T) {
-	// indexes: 0 1 2 = a, 3 4 = b, 5 = c
+	// Indexes 0-2 are host a, 3-4 are host b, and 5 is host c.
 	hosts := []string{"a", "a", "a", "b", "b", "c"}
 
 	tests := []struct {
@@ -209,7 +209,7 @@ func TestHostMotionEmptyList(t *testing.T) {
 }
 
 // The command table is both the dispatcher and the help overlay's source, so
-// these check the table itself rather than executing handlers — running them all
+// these check the table itself rather than executing handlers, running them all
 // would fire a real request for :resend and write files for :har.
 func TestCommandTableIsWellFormed(t *testing.T) {
 	seen := map[string]string{} // name or alias -> the command that claimed it
@@ -270,7 +270,7 @@ func TestCountCancelledByEsc(t *testing.T) {
 	}
 }
 
-// A count belongs to the traffic list. If it survived a leader sequence or a
+// A count belongs to the traffic list. If it remained active across a leader sequence or a
 // spell in the terminal pane it would silently multiply some much later motion.
 func TestCountDiscardedWhenFocusLeavesTheList(t *testing.T) {
 	t.Run("leader sequence", func(t *testing.T) {
@@ -338,7 +338,7 @@ func TestVimKeysPassThroughTerminalPane(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer readEnd.Close()
+	defer func() { _ = readEnd.Close() }()
 
 	m := modelWithFlows(1)
 	m.focus = focusTerminal
@@ -393,7 +393,7 @@ func TestCommandLineQuitsOnCtrlQ(t *testing.T) {
 	}
 }
 
-// ':flagged' is the view toggle, not the file write — the destructive one is
+// ':flagged' is the view toggle, not the file write, the destructive one is
 // spelled ':export flagged' so it is never the shorter thing to type.
 func TestFlaggedCommandTogglesTheViewRatherThanWriting(t *testing.T) {
 	m := modelWithFlows(3)

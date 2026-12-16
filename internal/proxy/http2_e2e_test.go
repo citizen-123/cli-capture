@@ -32,18 +32,18 @@ func grpcFrame(payload []byte) []byte {
 	return out
 }
 
-// TestH2GRPCEndToEnd exercises the whole HTTP/2 path: a client CONNECTs to the
-// proxy, negotiates h2 via ALPN through the MITM, and makes a gRPC call to an
-// h2 upstream. It asserts the response and trailer survive the proxy and that
-// the exchange was captured as a gRPC flow.
+// TestH2GRPCEndToEnd exercises the whole HTTP/2 path. A client CONNECTs to the
+// proxy and negotiates h2 via ALPN through the MITM, then sends a gRPC call to
+// an h2 upstream. It asserts the response and trailer pass through the proxy
+// intact and the exchange is captured as a gRPC flow.
 func TestH2GRPCEndToEnd(t *testing.T) {
-	// --- h2 upstream that speaks a minimal gRPC exchange ---
+	// Start an h2 upstream that speaks a minimal gRPC exchange.
 	upstream := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/grpc")
 		w.Header().Set("Trailer", "Grpc-Status")
-		io.Copy(io.Discard, r.Body)
+		_, _ = io.Copy(io.Discard, r.Body)
 		w.WriteHeader(http.StatusOK)
-		w.Write(grpcFrame([]byte("pong")))
+		_, _ = w.Write(grpcFrame([]byte("pong")))
 		w.Header().Set("Grpc-Status", "0")
 	}))
 	upstream.EnableHTTP2 = true
@@ -51,7 +51,7 @@ func TestH2GRPCEndToEnd(t *testing.T) {
 	defer upstream.Close()
 	target := strings.TrimPrefix(upstream.URL, "https://") // host:port
 
-	// --- proxy trusting the upstream's self-signed cert ---
+	// Start a proxy trusting the upstream's self-signed cert.
 	authority, err := ca.LoadOrCreate(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -68,16 +68,16 @@ func TestH2GRPCEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	go px.Serve()
-	defer px.Close()
+	defer func() { _ = px.Close() }()
 
-	// --- client: CONNECT, then ALPN-h2 TLS through the tunnel, then a gRPC call ---
+	// Connect as a client with ALPN h2 over TLS and issue a gRPC call.
 	conn, err := net.Dial("tcp", px.Addr())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
-	fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", target, target)
+	_, _ = fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", target, target)
 	br := bufio.NewReader(conn)
 	statusLine, _ := br.ReadString('\n')
 	if !strings.Contains(statusLine, "200") {
@@ -113,7 +113,7 @@ func TestH2GRPCEndToEnd(t *testing.T) {
 		t.Fatalf("gRPC round trip: %v", err)
 	}
 	body, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
+	_ = resp.Body.Close()
 
 	if !bytes.Contains(body, []byte("pong")) {
 		t.Errorf("response body missing pong: %q", body)
@@ -122,7 +122,7 @@ func TestH2GRPCEndToEnd(t *testing.T) {
 		t.Errorf("grpc-status trailer = %q, want 0", got)
 	}
 
-	// --- capture assertions ---
+	// Capture assertions.
 	deadline := time.Now().Add(time.Second)
 	var f *capture.Flow
 	for time.Now().Before(deadline) {

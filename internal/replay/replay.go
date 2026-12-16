@@ -1,6 +1,6 @@
 // Package replay resends a previously captured HTTP request to its original
 // server and records the new exchange as a fresh flow. Only request/response
-// protocols (HTTP/1, HTTP/2, gRPC) are resendable — raw TCP and WebSocket are
+// protocols (HTTP/1, HTTP/2, gRPC) are resendable, raw TCP and WebSocket are
 // not single request/response exchanges.
 package replay
 
@@ -20,8 +20,8 @@ import (
 // verifies against the system trust store like any normal client.
 var client = &http.Client{Timeout: 30 * time.Second}
 
-// Resend reconstructs f's request, sends it again, and returns the newly
-// captured flow. The original flow is left untouched.
+// Resend reconstructs the request from f and sends it again, returning the
+// newly captured flow. The original flow is left untouched.
 func Resend(f *capture.Flow) (*capture.Flow, error) {
 	if f.Request == nil {
 		return nil, fmt.Errorf("replay: flow has no request to resend")

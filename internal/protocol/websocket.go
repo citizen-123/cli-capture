@@ -16,7 +16,7 @@ import (
 
 // wsSession funnels every write to a WebSocket connection through a per-peer
 // mutex, so the two pump goroutines and any injected frame never interleave and
-// corrupt the stream. It implements capture.Injector.
+// corrupt the stream. It satisfies the capture Injector interface.
 type wsSession struct {
 	client, server *bufio.ReadWriter
 	cmu, smu       sync.Mutex
@@ -41,7 +41,7 @@ func (s *wsSession) writeToServer(b []byte) error {
 }
 
 // Inject writes a new frame into the live session. Client→server frames are
-// masked (as a real client's are); server→client frames are not.
+// masked like a real client's frames, while server→client frames are unmasked.
 func (s *wsSession) Inject(dir capture.Direction, opcode byte, payload []byte) error {
 	fr := &wsFrame{Fin: true, Opcode: opcode, Payload: payload}
 	if dir == capture.ClientToServer {
@@ -74,9 +74,9 @@ func headerHasToken(h http.Header, key, token string) bool {
 	return false
 }
 
-// handleWebSocket relays the upgrade handshake, then pumps frames both ways —
-// capturing every data frame and, for client→server frames, offering them to
-// the tamper hook. Called from HTTP1.Handle when the request is an upgrade.
+// handleWebSocket relays the upgrade handshake, then pumps frames both ways,
+// recording data frames and offering client→server frames to the tamper hook.
+// Called from HTTP1 handling when the request is an upgrade.
 func handleWebSocket(
 	f *capture.Flow,
 	req *http.Request,
@@ -88,7 +88,7 @@ func handleWebSocket(
 	f.Protocol = capture.ProtoWebSocket
 	touch()
 
-	// Refuse compression so frames stay plaintext and thus inspectable/editable.
+	// Refuse compression so frames remain plaintext, readable, and editable.
 	// Without this, a negotiated permessage-deflate would gzip every payload.
 	req.Header.Del("Sec-WebSocket-Extensions")
 
@@ -99,7 +99,7 @@ func handleWebSocket(
 		return err
 	}
 
-	statusLine, err := server.Reader.ReadString('\n')
+	statusLine, err := server.ReadString('\n')
 	if err != nil {
 		return failHTTP1Response(f, err, touch)
 	}
@@ -149,7 +149,7 @@ func relaySwitchingProtocols(statusLine string, server, client *bufio.ReadWriter
 		return err
 	}
 	for {
-		line, err := server.Reader.ReadString('\n')
+		line, err := server.ReadString('\n')
 		if err != nil {
 			return err
 		}
@@ -216,7 +216,7 @@ func relayWebSocketRejection(
 	return nil
 }
 
-// parseStatusCode pulls the numeric code out of "HTTP/1.1 101 Switching …".
+// parseStatusCode pulls the numeric status code out of an HTTP status line.
 func parseStatusCode(statusLine string) int {
 	fields := strings.Fields(statusLine)
 	if len(fields) < 2 {
@@ -232,10 +232,10 @@ func parseStatusCode(statusLine string) int {
 	return n
 }
 
-// pumpWS reads frames from src, records data frames on the flow, optionally
-// tampers client→server data frames, and forwards each frame to the opposite
-// peer through the session's guarded writer. Control frames pass through
-// untouched; a close ends the pump.
+// pumpWS reads frames from src and forwards them to the opposite peer through
+// the session's guarded writer. Data frames are recorded on the flow and
+// optionally tampered in the client→server direction. Control frames pass
+// through untouched, and a close frame ends the pump.
 func pumpWS(s *wsSession, src *bufio.ReadWriter, f *capture.Flow, dir capture.Direction, tamper Tamperer, touch func()) {
 	writeOut := s.writeToServer // client→server data goes to the server
 	if dir == capture.ServerToClient {

@@ -1,0 +1,25 @@
+name: Commit Check
+
+on:
+  pull_request:
+    branches: 'main'
+
+jobs:
+  commit-check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write  # needed for pr-comments
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Recommended: the action then reads the PR's commits from the clone.
+          # With the default fetch-depth: 1 it asks the GitHub API instead.
+          fetch-depth: 0
+      - uses: commit-check/commit-check-action@v2
+        with:
+          message: true
+          branch: true
+          pr-title: true
+          job-summary: true
+          pr-comments: true

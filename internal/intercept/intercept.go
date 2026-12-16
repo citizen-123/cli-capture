@@ -1,8 +1,8 @@
 // Package intercept decides which flows to pause for manual tampering and
 // carries the pause/resume handshake between the proxy goroutines and the UI.
-// It implements protocol.Tamperer, so protocol parsers depend only on the
-// narrow interface, not on this package. The "what is in scope" policy is
-// delegated wholesale to a scope.Set.
+// It satisfies the protocol Tamperer interface, so protocol parsers depend
+// only on the narrow interface, not on this package. Scope matching is
+// delegated to a scope Set.
 package intercept
 
 import (
@@ -22,19 +22,19 @@ const (
 )
 
 // PauseToken uniquely identifies one blocking pause occurrence. It is
-// independent of the flow because a flow can have multiple messages paused at
-// the same time. The zero value is never issued.
+// independent of the flow because a flow can have multiple messages paused
+// concurrently. The zero value is never issued.
 type PauseToken uint64
 
 // Resolution is what the UI sends back to release a paused message.
 type Resolution struct {
 	Decision Decision
-	// EditedBody, when non-nil, replaces the outgoing bytes. nil means
-	// "forward the original unchanged".
+	// EditedBody, when non-nil, replaces the outgoing bytes. A nil slice
+	// forwards the original message unchanged.
 	EditedBody []byte
 }
 
-// Engine implements protocol.Tamperer.
+// Engine satisfies the protocol Tamperer interface.
 type Engine struct {
 	mu             sync.Mutex
 	reqEnabled     bool
@@ -46,9 +46,9 @@ type Engine struct {
 	sessions       map[string]capture.Injector // live injectable sessions, by flow ID
 
 	// onPause is called (off the UI goroutine) when a message becomes paused, so
-	// the TUI can surface it. It carries the token needed to resolve this exact
-	// pause and the outgoing message being tampered (msg.Raw seeds the editor).
-	// Set by cmd/ wiring.
+	// the TUI can display it. The callback receives the token needed to resolve
+	// this exact pause and the outgoing message being tampered (its Raw bytes
+	// seed the editor). Set by cmd/ wiring.
 	onPause func(PauseToken, *capture.Flow, *capture.Message)
 }
 
@@ -60,8 +60,8 @@ func NewEngine() *Engine {
 	}
 }
 
-// RegisterSession records a live injectable session (implements
-// capture.SessionRegistrar). Called by streaming protocol handlers on start.
+// RegisterSession records a live injectable session, satisfying the capture
+// SessionRegistrar interface. Called by streaming protocol handlers on start.
 func (e *Engine) RegisterSession(flowID string, inj capture.Injector) {
 	e.mu.Lock()
 	e.sessions[flowID] = inj
@@ -106,8 +106,8 @@ func (e *Engine) Enabled() bool {
 }
 
 // SetInterceptResponses toggles response interception (server→client). Off by
-// default — pausing every response is noisier than pausing requests, so it is
-// opt-in, matching how tools like Burp ship it.
+// default, pausing every response is noisier than pausing requests, so it is
+// opt-in, matching Burp's default configuration.
 func (e *Engine) SetInterceptResponses(on bool) {
 	e.mu.Lock()
 	e.respEnabled = on
@@ -132,14 +132,14 @@ func (e *Engine) BeforeForward(f *capture.Flow, msg *capture.Message) (out []byt
 	return e.pause(f, msg, e.Enabled())
 }
 
-// BeforeDeliver is the response-side Tamperer hook; gated by the separate
+// BeforeDeliver is the response-side Tamperer hook, controlled by the separate
 // response-interception toggle.
 func (e *Engine) BeforeDeliver(f *capture.Flow, msg *capture.Message) (out []byte, drop bool) {
 	return e.pause(f, msg, e.InterceptResponses())
 }
 
 // ShouldInterceptRequest reports whether a request would be paused (enabled and
-// in scope) — used by streaming transports to decide whether to buffer.
+// in scope), used by streaming transports to decide whether to buffer.
 func (e *Engine) ShouldInterceptRequest(f *capture.Flow) bool {
 	return e.inScopeAnd(e.Enabled(), f)
 }
@@ -160,9 +160,9 @@ func (e *Engine) inScopeAnd(directionOn bool, f *capture.Flow) bool {
 }
 
 // pause is the shared intercept handshake. If this direction is enabled and the
-// flow is in scope, it marks the flow pending, registers a unique pause token,
-// notifies the UI, and blocks the calling (per-connection) goroutine until the
-// UI resolves that token. It never blocks the UI goroutine.
+// flow is in scope, it marks the flow pending with a fresh pause token and
+// notifies the UI. The calling (per-connection) goroutine blocks until the UI
+// resolves that token, while the UI goroutine never blocks.
 func (e *Engine) pause(f *capture.Flow, msg *capture.Message, directionOn bool) (out []byte, drop bool) {
 	if !e.inScopeAnd(directionOn, f) {
 		return nil, false // pass through original, unchanged
@@ -234,7 +234,7 @@ func (e *Engine) Resolve(token PauseToken, res Resolution) bool {
 	return true
 }
 
-// TargetFromFlow projects a capture.Flow onto the neutral scope.Target the
+// TargetFromFlow projects a capture Flow onto the neutral scope Target the
 // matching engine understands. For non-HTTP flows the method/path/body fields
 // are simply empty, so host/protocol rules still apply.
 func TargetFromFlow(f *capture.Flow) scope.Target {

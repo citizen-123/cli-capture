@@ -17,7 +17,7 @@ func frameGRPC(payload []byte) []byte {
 }
 
 // TestGRPCFramerParsesAcrossReads feeds two messages through the framer using a
-// deliberately tiny read buffer, so message boundaries fall mid-read — proving
+// deliberately tiny read buffer, so message boundaries fall mid-read, proving
 // the framer reassembles from the accumulation buffer, not per-Read.
 func TestGRPCFramerParsesAcrossReads(t *testing.T) {
 	var stream bytes.Buffer
@@ -62,8 +62,8 @@ func TestGRPCFramerPassesBytesThrough(t *testing.T) {
 	}
 }
 
-// TestGRPCTamperReaderEditsAndDrops streams three messages through the tamper
-// reader: one kept, one dropped, one edited — and verifies the re-framed output.
+// TestGRPCTamperReaderEditsAndDrops verifies that the tamper reader drops and
+// edits selected messages while passing other messages through intact.
 func TestGRPCTamperReaderEditsAndDrops(t *testing.T) {
 	var stream bytes.Buffer
 	stream.Write(frameGRPC([]byte("keep")))
@@ -89,7 +89,9 @@ func TestGRPCTamperReaderEditsAndDrops(t *testing.T) {
 	fr := NewGRPCFramer(bytes.NewReader(out), func(m GRPCMessage) {
 		got = append(got, string(m.Data))
 	})
-	io.Copy(io.Discard, fr)
+	if _, err := io.Copy(io.Discard, fr); err != nil {
+		t.Fatalf("read framed output: %v", err)
+	}
 	if len(got) != 2 || got[0] != "keep" || got[1] != "EDITED" {
 		t.Errorf("re-framed messages = %v, want [keep EDITED]", got)
 	}
@@ -131,8 +133,8 @@ func TestDecodeGRPCFramesRejectsUnsupportedRepresentation(t *testing.T) {
 func TestProtoFieldSummary(t *testing.T) {
 	// field #1, wire 2 (len), value "hi"; field #2, wire 0 (varint), value 5.
 	msg := []byte{
-		0x0A, 0x02, 'h', 'i', // 1<<3|2 = 0x0A, len 2
-		0x10, 0x05, // 2<<3|0 = 0x10, varint 5
+		0x0A, 0x02, 'h', 'i', // field 1, wire 2 (1<<3|2), len 2
+		0x10, 0x05, // field 2, wire 0 (2<<3|0), varint 5
 	}
 	got := ProtoFieldSummary(msg)
 	want := "#1(len) #2(varint)"

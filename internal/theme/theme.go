@@ -1,11 +1,11 @@
-// Package theme holds the color palette the TUI renders with. It is plain data
-// — no lipgloss, no terminal — so themes can be loaded, merged, and validated
-// away from the rendering code, and so the config layer doesn't have to know
-// what a style is.
+// Package theme holds the color palette the TUI renders with. It stores plain
+// string data without lipgloss or terminal dependencies, so themes can be
+// loaded, merged, and validated away from rendering code while the config layer
+// remains separate from styles.
 //
-// A theme is resolved in three steps: start from a built-in base, apply the
-// user's color overrides, then drop all color if the terminal (or NO_COLOR)
-// says so. Every step is total: an unset field just keeps the base's value.
+// Theme resolution starts from a built-in base and applies the user's color
+// overrides. If the terminal or NO_COLOR disables color, every color field is
+// cleared. Every step is total: an unset field keeps the base's value.
 package theme
 
 import (
@@ -15,8 +15,8 @@ import (
 	"strconv"
 )
 
-// Theme is the full palette. Each field is a terminal color: an ANSI 256 index
-// ("13"), a hex triplet ("#ff8800"), or empty for "no color, render plain".
+// Theme is the full palette. Each field stores an ANSI 256 index ("13"), a hex
+// triplet ("#ff8800"), or an empty string meaning "no color, render plain."
 type Theme struct {
 	Name string
 
@@ -52,8 +52,8 @@ type Theme struct {
 	// Glyphs are the short strings the UI draws for the flagged-row marker, the
 	// paused/edit pointer, and the detail/repeater title arrow. Terminal font
 	// coverage varies, so these are themeable alongside the colors. Empty means
-	// "use the built-in default" — the rendering layer supplies it, the same way
-	// an empty color means "no color". Kept apart from the palette so NO_COLOR
+	// "use the built-in default," supplied by the rendering layer, the same way
+	// an empty color means "no color." Kept apart from the palette so NO_COLOR
 	// strips colors without touching glyphs.
 	FlagGlyph    string
 	PointerGlyph string
@@ -122,7 +122,7 @@ func Fields() []string {
 	return names
 }
 
-// glyphField returns a pointer to the named glyph field, or nil if unknown.
+// glyphField returns a pointer to the glyph field for name, or nil if unknown.
 // These are the keys users write in the `glyphs` config section.
 func (t *Theme) glyphField(name string) *string {
 	switch name {
@@ -165,7 +165,7 @@ var builtins = map[string]Theme{
 		JSONKey: "4", JSONString: "2", JSONNumber: "3", JSONLiteral: "5", JSONPunct: "243",
 		StatusMode: "2", StatusText: "243",
 	},
-	// The 16 basic colors only, at maximum separation — for low-color
+	// The 16 basic colors only, at maximum separation, for low-color
 	// terminals and for anyone who finds the 256-color palette muddy.
 	"high-contrast": {
 		Name: "high-contrast", Focused: "15", Unfocused: "8",
@@ -213,7 +213,7 @@ func validColor(v string) bool {
 
 // Resolve builds a theme from a built-in base plus per-field overrides. An
 // empty base means the default theme. Unknown field names and malformed colors
-// are errors — a config file that doesn't do what it says is worse than one
+// are errors, a config file that doesn't do what it says is worse than one
 // that refuses to load.
 func Resolve(base string, colors, glyphs map[string]string, border string) (Theme, error) {
 	if base == "" {
@@ -265,7 +265,7 @@ func sortedKeys(m map[string]string) []string {
 
 // Colorless returns the theme with every color stripped, keeping its name (so
 // the reason is still visible in logs) and its glyphs and border (which aren't
-// colors — NO_COLOR shouldn't silently swap a user's chosen marker back).
+// colors, NO_COLOR shouldn't silently swap a user's chosen marker back).
 func (t Theme) Colorless() Theme {
 	return Theme{
 		Name:         t.Name,

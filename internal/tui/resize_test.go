@@ -6,10 +6,10 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 )
 
-// The two pane widths must always leave room for their borders and never
+// Pane widths must always leave room for their borders and never
 // overflow the terminal. Each content width maps to a lipgloss box of width+2
 // (a border column on each side), and the two boxes must sum to exactly
-// m.width — so the two content widths sum to m.width - 4 — for every ratio.
+// m.width (so the two content widths sum to m.width - 4) for every ratio.
 func TestPaneWidthsFitAndRespectRatio(t *testing.T) {
 	const w = 80
 	for _, r := range []float64{minSplit, 0.35, 0.5, 0.65, maxSplit} {

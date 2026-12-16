@@ -1,21 +1,38 @@
-# cli-capture docs
+# Documentation for `cli-capture`
 
-Start with the [visual tour](screenshots.md) if you'd rather see it than read
-about it — a screenshot of every feature, in order.
+This documentation follows the Diátaxis structure across tutorials, how-to guides, reference manuals, and architectural explanation. For installation and top-level usage, see the [project README](../README.md).
 
-| Page | What's in it |
-|---|---|
-| [Getting started](getting-started.md) | Your first capture, what happens at launch, reading and triaging the flow list, where files land |
-| [Keybindings](keybindings.md) | Every shortcut, by context — the same reference the `?` overlay shows |
-| [Configuration](configuration.md) | Themes and keybindings: the config file, presets, and `-config` |
-| [Scope](scope.md) | The `-scope` / `-exclude` / `-mitm` / `-no-mitm` spec grammar and the postures it produces |
-| [Intercepting & tampering](intercepting.md) | Arming interception, pausing flows, editing bytes, per-protocol behavior |
-| [Repeater & attacks](repeater.md) | Resending, `{{variables}}`, payload lists, and the five attack modes |
-| [Exporting](exporting.md) | Sessions, curl, HAR, and plain text — keys, filenames, and what's in them |
-| [Architecture](ARCHITECTURE.md) | How the thing is built, for contributors |
+> **Security notice:** `cli-capture` writes verbatim traffic, including authorization headers, cookies, and full request bodies. Treat saved sessions and exports as secrets.
 
-The [README](../README.md) is the overview: what cli-capture is for, how to
-install it, and the full flag list.
+## Tutorial
 
-> ⚠️ Everything cli-capture writes is **verbatim** — auth headers, cookies, and
-> full request bodies included. Treat sessions and exports as secrets.
+Start here for a hands-on walkthrough from launch to export.
+
+- [Capture and inspect your first HTTP traffic](tutorial/first-capture.md)
+
+## How-to guides
+
+Task recipes for specific workflows.
+
+- [How to capture a shell session, aliases, or functions](how-to/capture-shell-and-aliases.md)
+- [How to intercept and tamper with live traffic](how-to/intercept-and-tamper-traffic.md)
+- [How to replay and fuzz requests with Repeater](how-to/replay-and-fuzz-requests.md)
+- [How to export captures and reload sessions](how-to/export-and-reload-sessions.md)
+- [How to customize themes, glyphs, and keybindings](how-to/customize-theme-and-keybindings.md)
+- [How to filter interception scope and TLS decryption](how-to/filter-scope-and-mitm-policy.md)
+
+## Reference
+
+Exact specifications for flags, config schemas, keybindings, grammar, and formats.
+
+- [CLI flags, environment variables, and files](reference/cli-and-files.md)
+- [Configuration reference](reference/configuration.md)
+- [Keybindings](reference/keybindings.md)
+- [Scope specification grammar](reference/scope-grammar.md)
+- [Protocols, Repeater, and export formats](reference/protocols-and-exports.md)
+
+## Explanation
+
+Background concepts and engineering trade-offs.
+
+- [About the cli-capture architecture](explanation/architecture.md)

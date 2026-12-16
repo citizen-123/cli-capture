@@ -1,7 +1,7 @@
 // Package capture defines the protocol-agnostic traffic model (Flow, Message)
-// and a thread-safe Store that the UI subscribes to. Nothing in this package
-// knows about HTTP, TLS, or bubbletea — it is the shared vocabulary the proxy,
-// the protocol parsers, and the TUI all speak.
+// and a thread-safe Store that the UI subscribes to. This package has no HTTP,
+// TLS, or bubbletea dependencies. It provides the shared vocabulary for the
+// proxy, protocol parsers, and TUI.
 package capture
 
 import (
@@ -51,7 +51,7 @@ const (
 	StatusPending
 	// StatusComplete: the exchange finished normally.
 	StatusComplete
-	// StatusError: the connection or parse failed; see Flow.Err.
+	// StatusError: the connection or parse failed. Check the flow's Err field.
 	StatusError
 )
 
@@ -76,15 +76,15 @@ func (s Status) String() string {
 type Message struct {
 	Direction Direction
 	Timestamp time.Time
-	// Summary is the one-line human view, e.g. "GET /v1/users HTTP/1.1" or
-	// "200 OK (1.2 KB)". Parsers fill this in.
+	// Summary is the one-line human view filled in by parsers, such as
+	// "GET /v1/users HTTP/1.1" or "200 OK (1.2 KB)" for responses.
 	Summary string
 	Headers map[string][]string
 	Body    []byte
 	// Raw is the full serialized message exactly as it went (or will go) on the
-	// wire — request line + headers + body for HTTP, the frame payload for
+	// wire, request line + headers + body for HTTP, the frame payload for
 	// streaming protocols. It is what the tamper editor seeds from and what an
-	// edited Resolution.EditedBody replaces.
+	// edited resolution's EditedBody replaces.
 	Raw []byte
 	// Meta carries protocol-specific fields that don't fit Headers/Body
 	// (gRPC status, WS opcode, HTTP method/path, …).
@@ -98,7 +98,7 @@ type Flow struct {
 	ClientAddr string
 	ServerAddr string // host:port as the client requested it
 	SNI        string // TLS server name, empty for plaintext
-	Secure     bool   // was this connection TLS-terminated by us?
+	Secure     bool   // did the proxy decrypt TLS for this connection?
 	StartedAt  time.Time
 	Status     Status
 	Flagged    bool  // user-marked as interesting (UI-only; survives session save)

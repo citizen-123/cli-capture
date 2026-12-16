@@ -9,7 +9,7 @@ import (
 	"github.com/citizen-123/cli-capture/internal/capture"
 )
 
-// HAR 1.2 subset — enough for the common consumers (browsers, Postman, etc.).
+// HAR 1.2 subset, enough for the common consumers (browsers, Postman, etc.).
 type harArchive struct {
 	Log harLog `json:"log"`
 }

@@ -131,7 +131,7 @@ func TestDenylist(t *testing.T) {
 
 // TestExcludeWinsOverInclude: an allowlist with a carve-out.
 func TestExcludeWinsOverInclude(t *testing.T) {
-	// Include all of github, but exclude the noisy events endpoint.
+	// Include all of github, but exclude the high-volume events endpoint.
 	s, err := Build([]string{"*.github.com"}, []string{"path:/events"}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -144,7 +144,7 @@ func TestExcludeWinsOverInclude(t *testing.T) {
 	}
 }
 
-// TestFirstVsLastMatch shows the ordering knob changes the verdict.
+// TestFirstVsLastMatch shows the LastMatchWins setting changes the verdict.
 func TestFirstVsLastMatch(t *testing.T) {
 	inc, _ := Rule1(Include, "*.github.com")
 	exc, _ := Rule1(Exclude, "api.github.com")

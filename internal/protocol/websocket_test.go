@@ -70,7 +70,7 @@ func TestSessionInject(t *testing.T) {
 	client := bufio.NewReadWriter(bufio.NewReader(&bytes.Buffer{}), bufio.NewWriter(&toClient))
 	s := &wsSession{client: client, server: server}
 
-	// client→server injection is masked and lands on the server peer.
+	// client→server injection is masked and written to the server peer.
 	if err := s.Inject(capture.ClientToServer, WSText, []byte("hi")); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestSessionInject(t *testing.T) {
 		t.Errorf("c2s inject: masked=%v op=%x payload=%q", fr.Masked, fr.Opcode, fr.Payload)
 	}
 
-	// server→client injection is unmasked and lands on the client peer.
+	// server→client injection is unmasked and written to the client peer.
 	if err := s.Inject(capture.ServerToClient, WSText, []byte("yo")); err != nil {
 		t.Fatal(err)
 	}
@@ -286,10 +286,10 @@ func TestWebSocketHandleConnectionEndsWhenUpstreamCloses(t *testing.T) {
 
 	clientConn, clientPeer := net.Pipe()
 	serverConn, serverPeer := net.Pipe()
-	defer clientConn.Close()
-	defer clientPeer.Close()
-	defer serverConn.Close()
-	defer serverPeer.Close()
+	defer func() { _ = clientConn.Close() }()
+	defer func() { _ = clientPeer.Close() }()
+	defer func() { _ = serverConn.Close() }()
+	defer func() { _ = serverPeer.Close() }()
 
 	deadline := time.Now().Add(2 * time.Second)
 	for _, conn := range []net.Conn{clientConn, clientPeer, serverConn, serverPeer} {
@@ -384,7 +384,7 @@ func readClientResponse(t *testing.T, raw []byte) (*http.Response, []byte) {
 	if err != nil {
 		t.Fatalf("parse client response: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		t.Fatalf("read client response body: %v", err)

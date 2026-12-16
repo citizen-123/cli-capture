@@ -12,8 +12,8 @@ import (
 )
 
 // Raw renders the template as an editable raw HTTP request: request line,
-// headers, blank line, body. {{markers}} in the template survive verbatim so the
-// user can move or add them while editing.
+// headers, blank line, body. Any {{markers}} in the template are preserved
+// verbatim so the user can move or add them while editing.
 func (t *Template) Raw() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s %s HTTP/1.1\r\n", t.Method, requestURI(t.URL))
@@ -35,10 +35,11 @@ func (t *Template) Raw() string {
 	return b.String()
 }
 
-// ParseRaw parses an edited raw request back into a Template, keeping the target
-// scheme/host/secure from base (the origin we're repeating against). The body is
-// taken as everything after the blank line — not by Content-Length — so an edit
-// that leaves a stale Content-Length still sends the bytes the user sees.
+// ParseRaw parses an edited raw request back into a Template. It preserves the
+// target scheme, host, and secure flag from base (the origin we're repeating
+// against). The body is taken as everything after the blank line (not by
+// Content-Length) so an edit that leaves a stale Content-Length still sends
+// the bytes the user sees.
 func ParseRaw(raw string, base *Template) (*Template, error) {
 	head, body := splitHeadBody(raw)
 
@@ -138,7 +139,7 @@ func cloneGRPCMessages(messages []protocol.GRPCMessage) []protocol.GRPCMessage {
 }
 
 // ParsePayloads parses "name = a, b, c" lines into name → payload list. Blank
-// lines and #-comments are ignored; a value with no commas is a one-item list.
+// lines and #-comments are ignored. A value with no commas is a one-item list.
 func ParsePayloads(text string) map[string][]string {
 	out := map[string][]string{}
 	for _, line := range strings.Split(text, "\n") {

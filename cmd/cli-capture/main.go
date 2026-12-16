@@ -2,10 +2,10 @@
 // through an interception proxy, presenting a split-pane TUI: the target's
 // terminal on the left, live/tamperable traffic on the right.
 //
-//	cli-capture -- curl https://example.com
-//	cli-capture -scope api.github.com -- gh pr list
-//	cli-capture                            # bare: capture a whole $SHELL session
-//	cli-capture -shell -- claude-as alt    # target is a shell alias or function
+// Pass a target command to capture, filter traffic with -scope, omit the
+// command to capture an interactive shell, or pass -shell to resolve shell
+// aliases and functions. Use a double-dash terminator before target commands
+// that take flags.
 package main
 
 import (
@@ -36,7 +36,8 @@ import (
 	"github.com/citizen-123/cli-capture/internal/tui"
 )
 
-// Build metadata, overridden at release time via -ldflags "-X main.version=...".
+// Build metadata, overridden at release time via -ldflags (such as setting
+// main.version).
 // GoReleaser populates these by default (see .goreleaser.yaml).
 var (
 	version = "dev"
@@ -95,9 +96,8 @@ func run() error {
 	}
 
 	argv := flag.Args()
-	// Whether the user named a target decides which remedy an unresolvable argv
-	// gets later: a named target may be an alias, a derived one means $SHELL is
-	// broken.
+	// Record whether argv came from the user for later error hints. An explicit
+	// command may be a shell alias, while a derived one points to a broken $SHELL.
 	namedTarget := len(argv) > 0
 	if len(argv) == 0 {
 		if *useShell {
@@ -117,10 +117,10 @@ func run() error {
 		return fmt.Errorf("open log %s: %v", logPath, err)
 	}
 	log.SetOutput(logf)
-	defer logf.Close()
+	defer func() { _ = logf.Close() }()
 
 	// User configuration: theme and keymap. Loaded before anything renders, and
-	// fatal on error — a config that half-applied would be worse than a refusal.
+	// fatal on error, a config that half-applied would be worse than a refusal.
 	cfg, err := config.Load(configs, *confDir)
 	if err != nil {
 		return fmt.Errorf("%v", err)
@@ -128,7 +128,7 @@ func run() error {
 	log.Printf("config: %s", cfg.Describe())
 
 	if *themeName != "" {
-		cfg.Theme.Base = *themeName // the flag wins over the file
+		cfg.Theme.Base = *themeName // the flag overrides the file
 	}
 	palette, err := theme.Resolve(cfg.Theme.Base, cfg.Theme.Colors, cfg.Theme.Glyphs, cfg.Theme.Border)
 	if err != nil {
@@ -143,7 +143,7 @@ func run() error {
 	tui.ApplyTheme(palette)
 
 	if *leaderKey != "" {
-		cfg.Keys.Leader = *leaderKey // the flag wins over the file
+		cfg.Keys.Leader = *leaderKey // the flag overrides the file
 	}
 	keys, err := tui.NewKeyMap(cfg.Keys.Leader, cfg.Keys.Bindings)
 	if err != nil {
@@ -250,8 +250,8 @@ func run() error {
 			return lifecycle, nil
 		},
 		startTarget: func() error {
-			// Log the resolved argv: with a bare launch or -shell it is derived
-			// rather than typed, so the log records what actually ran.
+			// Log the resolved argv. With a bare launch or -shell it is derived
+			// rather than typed, and logging it records what actually ran.
 			log.Printf("target: %s", strings.Join(argv, " "))
 			env := runner.ProxyEnv(os.Environ(), px.Addr(), caFile)
 			target, err = startTarget(argv, env, targetCredentials, runner.Start, runner.StartWithCredentials)
@@ -268,8 +268,8 @@ func run() error {
 		},
 		closeTarget: func() { _ = target.Close() },
 		startTerminal: func() {
-			// Closing the emulator stops its reply pump before target.Close
-			// releases the PTY; executeCapture registers them in that order.
+			// Closing the emulator stops its reply pump before closing the target
+			// releases the PTY. executeCapture registers them in that order.
 			screen = terminal.NewVT(80, 24, target.Pty)
 			ptyCh := make(chan struct{}, 1)
 			pauseCh := make(chan tui.Paused, 16)
@@ -396,7 +396,7 @@ func pumpPTY(target *runner.Target, screen terminal.Emulator, notify chan<- stru
 	for {
 		n, err := target.Pty.Read(buf)
 		if n > 0 {
-			screen.Write(buf[:n])
+			_, _ = screen.Write(buf[:n])
 			select {
 			case notify <- struct{}{}:
 			default:
@@ -408,10 +408,10 @@ func pumpPTY(target *runner.Target, screen terminal.Emulator, notify chan<- stru
 	}
 }
 
-// buildScope assembles a scope.Set from comma-separated include/exclude specs.
+// buildScope assembles a scope Set from comma-separated include/exclude specs.
 // When no includes are given the default action is Include (match everything
-// not excluded — a denylist); when includes are present the default flips to
-// Exclude (match only what is included — an allowlist). Excludes are ordered
+// not excluded, a denylist); when includes are present the default flips to
+// Exclude (match only what is included, an allowlist). Excludes are ordered
 // first so they win over overlapping includes.
 func buildScope(includes, excludes string, lastWins bool) (*scope.Set, error) {
 	inc := splitComma(includes)
@@ -484,9 +484,9 @@ func startTarget(
 }
 
 // logTransparentSetup records the nftables commands the user must run (as root)
-// to redirect their target's traffic into the transparent listener. It goes to
-// the log file because the TUI owns the screen; the privileged setup is
-// inherently a separate, out-of-band step.
+// to redirect their target's traffic into the transparent listener. It writes
+// to the log file because the TUI controls the terminal screen, and the
+// privileged setup is a separate, out-of-band step.
 func logTransparentSetup(tl *transparent.Listener, uid int) {
 	_, portStr, _ := net.SplitHostPort(tl.Addr())
 	port, _ := strconv.Atoi(portStr)
@@ -517,11 +517,12 @@ func defaultDir() string {
 	return filepath.Join(home, ".cli-capture")
 }
 
-// openStartupLog creates the data directory before the CA needs it, narrows an
-// existing directory just as ca.LoadOrCreate does, and appends so an early
-// validation failure cannot destroy prior diagnostics. The explicit chmod also
-// repairs a log created by an older version with a permissive Unix mode;
-// OpenFile's mode applies only when the file is new.
+// openStartupLog creates the data directory before the CA needs it and narrows
+// an existing directory just as LoadOrCreate in package ca does. It opens the
+// log in append mode so an early validation failure cannot destroy prior
+// diagnostics. The explicit chmod also repairs a log created by an older
+// version with a permissive Unix mode. OpenFile's mode applies only when the
+// file is new.
 func openStartupLog(dir string) (*os.File, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err

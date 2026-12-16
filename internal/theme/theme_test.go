@@ -61,7 +61,7 @@ func TestResolveRejectsBadInput(t *testing.T) {
 }
 
 func TestEmptyColorIsAllowed(t *testing.T) {
-	// Explicitly blanking a field is how you say "render this one plain".
+	// Explicitly blanking a field is how you say "render this one plain."
 	got, err := Resolve("dark", map[string]string{"flag": ""}, nil, "")
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
@@ -122,7 +122,7 @@ func TestEveryFieldIsSettable(t *testing.T) {
 }
 
 func TestEveryGlyphIsSettable(t *testing.T) {
-	// GlyphFields() is what errors and docs advertise; each must resolve.
+	// GlyphFields() is what errors and docs advertise, and each name must resolve.
 	for _, name := range GlyphFields() {
 		if _, err := Resolve("dark", nil, map[string]string{name: "x"}, ""); err != nil {
 			t.Errorf("advertised glyph %q is not settable: %v", name, err)

@@ -130,8 +130,8 @@ func TestOnKeyForwardsTerminalKeyBytesToPTY(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer readEnd.Close()
-	defer writeEnd.Close()
+	defer func() { _ = readEnd.Close() }()
+	defer func() { _ = writeEnd.Close() }()
 
 	km, err := NewKeyMap("ctrl+b", nil)
 	if err != nil {
@@ -231,8 +231,8 @@ func statefulTerminalKeyHarness(t *testing.T) (Model, *os.File, *terminal.VT) {
 		if err := screen.Close(); err != nil {
 			t.Errorf("close terminal: %v", err)
 		}
-		readEnd.Close()
-		writeEnd.Close()
+		_ = readEnd.Close()
+		_ = writeEnd.Close()
 	})
 
 	m := modelWithFlows(1)
@@ -286,8 +286,7 @@ func TestOnKeyUsesChildApplicationCursorMode(t *testing.T) {
 	if _, err := screen.Write([]byte("\x1b[?1l")); err != nil {
 		t.Fatal(err)
 	}
-	next, _ = m.onKey(tea.KeyMsg{Type: tea.KeyLeft})
-	m = next.(Model)
+	_, _ = m.onKey(tea.KeyMsg{Type: tea.KeyLeft})
 	readExactPTY(t, readEnd, "\x1b[D")
 }
 
@@ -308,8 +307,7 @@ func TestOnKeyUsesChildBracketedPasteMode(t *testing.T) {
 	if _, err := screen.Write([]byte("\x1b[?2004l")); err != nil {
 		t.Fatal(err)
 	}
-	next, _ = m.onKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("plain again\n"), Paste: true})
-	m = next.(Model)
+	_, _ = m.onKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("plain again\n"), Paste: true})
 	readExactPTY(t, readEnd, "plain again\n")
 }
 
@@ -334,7 +332,7 @@ func TestOnKeyPreservesMixedInputOrderBeyondReplyCapacity(t *testing.T) {
 		want = append(want, "\x1bOAx\x1b[200~p\x1b[201~\r"...)
 	}
 
-	// Read only after the full burst: asynchronous/droppable input paths can
-	// neither hide reordering behind per-event reads nor survive this volume.
+	// Read only after the full burst so asynchronous or droppable input paths
+	// cannot hide reordering behind per-event reads or drop events under load.
 	readExactPTY(t, readEnd, string(want))
 }

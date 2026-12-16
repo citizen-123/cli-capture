@@ -67,9 +67,9 @@ func DecodeGRPCFrames(body []byte) ([]GRPCMessage, error) {
 	return messages, nil
 }
 
-// grpcFramer is a pass-through io.Reader that parses gRPC length-prefixed
+// grpcFramer is a pass-through reader that parses gRPC length-prefixed
 // messages out of the stream as they flow, calling onMessage for each complete
-// message. It never alters the bytes — it only observes — so it is safe to
+// message. It never alters the bytes (it only observes) so it is safe to
 // splice into a proxied request or response body without breaking streaming.
 //
 // gRPC framing: [1-byte compressed flag][4-byte big-endian length][message].
@@ -111,13 +111,13 @@ func (g *grpcFramer) drain() {
 
 // GRPCTransform is called for each complete gRPC message; it returns the
 // (possibly edited) message bytes to forward, or drop=true to omit the message.
-// A nil out means "forward unchanged".
+// A nil out slice forwards the message unchanged.
 type GRPCTransform func(GRPCMessage) (out []byte, drop bool)
 
 // grpcTamperReader is like grpcFramer but it can rewrite the stream: each
 // complete message is passed to transform, and the (edited) message is re-framed
 // into the output. This lets a streaming gRPC call be tampered message-by-message
-// without ever buffering the whole body — so bidi/long-lived streams don't stall.
+// without ever buffering the whole body, so bidi/long-lived streams don't stall.
 type grpcTamperReader struct {
 	src       io.Reader
 	transform GRPCTransform
@@ -152,7 +152,7 @@ func (g *grpcTamperReader) fill() {
 	if err != nil {
 		// Flush any trailing partial (malformed) bytes unchanged, then stop.
 		if g.in.Len() > 0 {
-			io.Copy(&g.out, &g.in)
+			_, _ = io.Copy(&g.out, &g.in)
 		}
 		g.srcErr = err
 	}
@@ -182,10 +182,10 @@ func (g *grpcTamperReader) drain() {
 }
 
 // ProtoFieldSummary walks protobuf wire format and returns a compact,
-// schema-less list of the top-level field numbers and wire types, e.g.
-// "#1(len) #2(varint) #5(i64)". It is a readability aid — "what's in this
-// message" without a .proto — not a decoder. Output is capped so a huge message
-// can't flood the UI.
+// schema-less list of top-level field numbers and wire types, such as
+// "#1(len) #2(varint) #5(i64)." It is a readability aid for inspecting a
+// message without a .proto file, not a full decoder. Output is capped so a
+// huge message can't flood the UI.
 func ProtoFieldSummary(data []byte) string {
 	const maxFields = 12
 	var fields []string

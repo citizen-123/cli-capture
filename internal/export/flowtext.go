@@ -9,7 +9,7 @@ import (
 	"github.com/citizen-123/cli-capture/internal/capture"
 )
 
-// FlowText renders a single flow as a plain-text (no color) dump: metadata,
+// FlowText renders one flow as a plain-text (no color) dump: metadata,
 // request and response headers and bodies, and any streaming messages. JSON
 // bodies are pretty-printed. Suitable for writing to a .txt file.
 func FlowText(f *capture.Flow) string {
@@ -44,7 +44,7 @@ func FlowText(f *capture.Flow) string {
 	return b.String()
 }
 
-// FlowsText concatenates several flows into one document, separated by rules —
+// FlowsText concatenates several flows into one document, separated by rules,
 // used to export all flagged flows for a run.
 func FlowsText(flows []*capture.Flow) string {
 	var b strings.Builder

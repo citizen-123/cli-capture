@@ -31,7 +31,7 @@ func privateExportModel(dir string) (Model, *capture.Flow) {
 }
 
 // TestExportsNarrowPreexistingFiles exercises every disk export through its
-// real model method. os.WriteFile's 0600 argument does not affect an existing
+// real model method. The 0600 mode passed to WriteFile does not affect an existing
 // 0644 target; each path must explicitly narrow the opened file before writing
 // intercepted headers and bodies into it.
 func TestExportsNarrowPreexistingFiles(t *testing.T) {

@@ -91,8 +91,8 @@ func TestSniffClientHelloMalformedAndOversizedAreBoundedAndReplayable(t *testing
 
 func TestSniffClientHelloTimesOutIncompleteInputAndClearsDeadline(t *testing.T) {
 	client, server := net.Pipe()
-	defer client.Close()
-	defer server.Close()
+	defer func() { _ = client.Close() }()
+	defer func() { _ = server.Close() }()
 
 	if err := client.SetWriteDeadline(time.Now().Add(time.Second)); err != nil {
 		t.Fatalf("set initial write deadline: %v", err)
@@ -165,7 +165,7 @@ func TestTransparentTLSPassthroughReceivesOriginalClientHello(t *testing.T) {
 	if err != nil {
 		t.Fatalf("listen upstream: %v", err)
 	}
-	defer upstream.Close()
+	defer func() { _ = upstream.Close() }()
 
 	received := make(chan []byte, 1)
 	upstreamErr := make(chan error, 1)
@@ -175,7 +175,7 @@ func TestTransparentTLSPassthroughReceivesOriginalClientHello(t *testing.T) {
 			upstreamErr <- err
 			return
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 		got := make([]byte, len(hello))
 		_, err = io.ReadFull(conn, got)
 		if err != nil {
@@ -216,7 +216,7 @@ func TestTransparentTLSPassthroughReceivesOriginalClientHello(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for passthrough ClientHello")
 	}
-	client.Close()
+	_ = client.Close()
 	select {
 	case <-handlerDone:
 	case <-time.After(3 * time.Second):
@@ -273,32 +273,32 @@ func transparentHandshake(t *testing.T, serverName string, policy func(targetHos
 	}
 	tlsClient := tls.Client(&fragmentWriteConn{Conn: client, max: 3}, config)
 	if err := tlsClient.Handshake(); err != nil {
-		client.Close()
+		_ = client.Close()
 		t.Fatalf("transparent TLS handshake: %v", err)
 	}
 	state := tlsClient.ConnectionState()
 	request, err := http.NewRequest(http.MethodGet, "https://"+target+"/", nil)
 	if err != nil {
-		tlsClient.Close()
+		_ = tlsClient.Close()
 		t.Fatalf("create request: %v", err)
 	}
 	request.Close = true
 	if err := request.Write(tlsClient); err != nil {
-		tlsClient.Close()
+		_ = tlsClient.Close()
 		t.Fatalf("write request: %v", err)
 	}
 	response, err := http.ReadResponse(bufio.NewReader(tlsClient), request)
 	if err != nil {
-		tlsClient.Close()
+		_ = tlsClient.Close()
 		t.Fatalf("read response: %v", err)
 	}
 	if _, err := io.Copy(io.Discard, response.Body); err != nil {
-		response.Body.Close()
-		tlsClient.Close()
+		_ = response.Body.Close()
+		_ = tlsClient.Close()
 		t.Fatalf("read response body: %v", err)
 	}
-	response.Body.Close()
-	tlsClient.Close()
+	_ = response.Body.Close()
+	_ = tlsClient.Close()
 
 	select {
 	case <-handlerDone:

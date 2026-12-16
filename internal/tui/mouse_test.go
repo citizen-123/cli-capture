@@ -14,11 +14,10 @@ import (
 	"github.com/citizen-123/cli-capture/internal/terminal"
 )
 
-// fakeEmulator is a minimal terminal.Emulator stand-in that records every
-// ForwardMouse call, so mouse-forwarding tests can check the TUI's own job —
-// hit-testing and coordinate translation — without spinning up a real VT and
-// caring whether the child has enabled mouse tracking (that gate now lives
-// entirely in terminal.VT; see its own tests).
+// fakeEmulator is a minimal emulator stand-in that records every ForwardMouse
+// call, so mouse-forwarding tests can check the TUI's own hit-testing and
+// coordinate translation without spinning up a real VT or enabling child mouse
+// tracking (that gate is tested in the terminal package's VT tests).
 type fakeEmulator struct {
 	forwarded []terminal.MouseEvent
 }
@@ -41,18 +40,17 @@ func newFlows(n int) []*capture.Flow {
 	return flows
 }
 
-// --- geometry ---
+// Geometry.
 
-// TestPaneRectsAdjoinAndMatchContentGrid pins the relationship the rest of
-// the mouse code leans on: the two panes sit flush against each other, they
-// differ by at most the one column an odd terminal width cannot split, and
-// contentGrid(left) always agrees with leftSize() — the function the
-// PTY/emulator resize path already depended on before mouse support existed.
+// TestPaneRectsAdjoinAndMatchContentGrid checks the layout invariants used by
+// mouse handling. Left and right panes meet with no gap and differ by at most
+// one column on odd terminal widths. Also, contentGrid(left) matches
+// leftSize(), which the PTY and emulator resize path already used before mouse
+// support.
 //
-// This used to require the panes be exactly equal, which is precisely the
-// assumption that forced the layout to overflow: at an odd width equal panes
-// can only be had by rendering a column too many. Widths must sum exactly —
-// see TestPaneBoxesExactlyFillTheWidth.
+// Requiring equal pane widths used to cause overflow on odd widths by adding
+// an extra column. Widths must sum to m.width (see
+// TestPaneBoxesExactlyFillTheWidth).
 func TestPaneRectsAdjoinAndMatchContentGrid(t *testing.T) {
 	sizes := []struct{ width, height int }{
 		{100, 40}, {81, 24}, {60, 20}, {200, 60}, {40, 10},
@@ -85,7 +83,7 @@ func TestPaneRectsAdjoinAndMatchContentGrid(t *testing.T) {
 	}
 }
 
-// --- flow-row hit testing ---
+// Flow-row hit testing.
 
 func TestFlowRowIndex(t *testing.T) {
 	tests := []struct {
@@ -120,13 +118,12 @@ func TestFlowRowIndex(t *testing.T) {
 	}
 }
 
-// --- left pane: forward-to-child translation ---
+// Left pane: forward-to-child translation.
 
-// TestOnLeftPaneMouseForwardsTranslatedCoordinates checks the part of mouse
-// forwarding that's still the TUI's job now that gating on the child's
-// opt-in lives entirely in terminal.VT: hit-testing the click into the
-// pane's content area and translating it to the emulator's 0-based
-// coordinate space.
+// TestOnLeftPaneMouseForwardsTranslatedCoordinates checks the TUI's part of
+// mouse forwarding now that checking the child's opt-in is handled in the
+// terminal VT: hit-testing the click against the pane's content area and
+// translating it to 0-based emulator coordinates.
 func TestOnLeftPaneMouseForwardsTranslatedCoordinates(t *testing.T) {
 	screen := &fakeEmulator{}
 	m := Model{
@@ -159,7 +156,7 @@ func TestOnLeftPaneMouseForwardsTranslatedCoordinates(t *testing.T) {
 }
 
 // TestOnLeftPaneMouseBorderClickDoesNotForward guards the hit-testing: a
-// click that lands on the pane's border (not its content area) must still
+// click that hits the pane's border (not its content area) must still
 // focus the terminal pane, but must never reach the emulator.
 func TestOnLeftPaneMouseBorderClickDoesNotForward(t *testing.T) {
 	screen := &fakeEmulator{}
@@ -198,17 +195,17 @@ func TestOnLeftPaneMouseNilTargetDoesNotPanic(t *testing.T) {
 	}
 }
 
-// --- right pane: row selection ---
+// Right pane: row selection.
 
 // TestOnMouseRightPaneClickSelectsRow checks a click maps to the flow under
-// the cursor using the exact same row accounting renderTraffic draws with.
+// the cursor using the same row accounting renderTraffic draws with.
 func TestOnMouseRightPaneClickSelectsRow(t *testing.T) {
 	m := Model{width: 100, height: 40, splitRatio: 0.5, fi: newFilter(), vp: viewport.New(0, 0), flows: newFlows(5)}
 	_, right := m.paneRects()
 
 	const wantIdx = 2
-	// Content row for flow i (no filter line, no paused prompt, no scroll) is
-	// listTop(1) + i; add the pane's own border (+1) to get an absolute row.
+	// With only the header visible and scroll at 0, flow i is at content row
+	// listTop(1) + i. Add 1 for the pane border to get the absolute row.
 	ev := tea.MouseMsg{
 		X:      right.X + 2,
 		Y:      right.Y + 1 + 1 + wantIdx,
@@ -229,9 +226,8 @@ func TestOnMouseRightPaneClickSelectsRow(t *testing.T) {
 	}
 }
 
-// TestOnMouseRightPaneClickPastEndDoesNotPanicOrSelect is the explicit
-// "clicking past the end of the list" requirement: no panic, no selection
-// change.
+// TestOnMouseRightPaneClickPastEndDoesNotPanicOrSelect verifies that clicking
+// past the end of the list leaves the selection unchanged and does not panic.
 func TestOnMouseRightPaneClickPastEndDoesNotPanicOrSelect(t *testing.T) {
 	m := Model{width: 100, height: 40, splitRatio: 0.5, fi: newFilter(), vp: viewport.New(0, 0), flows: newFlows(2), selected: 0}
 	_, right := m.paneRects()
@@ -250,7 +246,7 @@ func TestOnMouseRightPaneClickPastEndDoesNotPanicOrSelect(t *testing.T) {
 	}
 }
 
-// --- right pane: wheel ---
+// Right pane: wheel.
 
 func TestOnMouseRightPaneWheelMovesSelectionClamped(t *testing.T) {
 	m := Model{width: 100, height: 40, splitRatio: 0.5, fi: newFilter(), vp: viewport.New(0, 0), flows: newFlows(3), selected: 0}
@@ -277,7 +273,7 @@ func TestOnMouseRightPaneWheelMovesSelectionClamped(t *testing.T) {
 	}
 }
 
-// --- modal gating ---
+// Modal gating.
 
 // modalModel builds a sized model with a 5-flow list and every input
 // constructed, ready for a test to raise one modal flag on it. focus starts at
@@ -298,7 +294,7 @@ func modalModel(screen *fakeEmulator) Model {
 	}
 	// Assigned only when non-nil, rather than unconditionally. m.screen is an
 	// interface, so a nil *fakeEmulator stored in it makes a NON-nil interface
-	// holding a nil pointer — onLeftPaneMouse's `m.screen == nil` guard would
+	// holding a nil pointer, onLeftPaneMouse's `m.screen == nil` guard would
 	// wave it through and ForwardMouse would panic on the nil receiver. Leaving
 	// the field alone keeps the guard working for callers that pass nil.
 	if screen != nil {
@@ -310,12 +306,10 @@ func modalModel(screen *fakeEmulator) Model {
 // editingModel builds a model with the raw editor open over the right pane,
 // seeded with body and the cursor parked on its first line.
 //
-// The Focus() call is load-bearing rather than cosmetic: bubbles' textarea
-// short-circuits Update entirely while blurred, so an unfocused editor silently
-// ignores everything sent to it and a scroll assertion would fail for a reason
-// that has nothing to do with the wheel. enterEdit and enterInject are the only
-// two places that set m.editing, and both focus the textarea, so this mirrors
-// the only state the app can actually reach.
+// Calling Focus() is required because bubbles' textarea ignores Update while
+// blurred, which would make scroll assertions fail unrelated to the wheel.
+// enterEdit and enterInject both focus the textarea when setting m.editing,
+// matching the real runtime state.
 func editingModel(body string) Model {
 	m := modalModel(nil)
 	m.editing = true
@@ -329,14 +323,12 @@ func editingModel(body string) Model {
 	return m
 }
 
-// TestModalStatesSwallowClicksBehindThem is finding 1: before this gate,
-// tea.MouseMsg was dispatched straight to the panes without consulting a single
-// modal flag, so a click behind an overlay silently moved the selection — or
-// reached the child — under a screen that isn't showing either pane.
+// TestModalStatesSwallowClicksBehindThem guards against dispatching mouse
+// events straight to hidden panes without checking modal flags. Clicks behind
+// an overlay must not move the selection or forward to the child.
 //
-// The states here are the ones that own the whole screen (help, repeater) or
-// own the input stream (filter, ':' command line), matching the precedence
-// Update's tea.KeyMsg branch already enforces for keystrokes.
+// These modal states either cover the whole screen (help, repeater) or capture
+// all input (filter, ':' command line), matching Update's key-event precedence.
 func TestModalStatesSwallowClicksBehindThem(t *testing.T) {
 	modals := []struct {
 		name string
@@ -430,9 +422,8 @@ func TestEditorModalKeepsFocusAndSwallowsLeftPaneClick(t *testing.T) {
 	}
 }
 
-// TestHelpOverlayWheelScrolls is the routing half of the help gate: the overlay
-// swallows clicks, but the body runs well past a screen, so the wheel has to
-// scroll it the way j/k do in onHelpKey — including the same clamp at the top.
+// TestHelpOverlayWheelScrolls verifies that wheel events scroll the help
+// overlay like j/k in onHelpKey, including clamping at the top.
 func TestHelpOverlayWheelScrolls(t *testing.T) {
 	m := modalModel(nil)
 	m.showHelp = true
@@ -458,9 +449,8 @@ func TestHelpOverlayWheelClampsAtBottom(t *testing.T) {
 	m := modalModel(nil)
 	m.showHelp = true
 	max := m.maxHelpScroll(m.height)
-	// Without this the test passes vacuously on a terminal tall enough to show
-	// the whole help body: max would be 0, the scroll would already be at the
-	// bottom, and "it didn't move" would prove nothing about the clamp.
+	// Fail fast if the test terminal fits the whole help body, because max==0
+	// would make the clamp check vacuous.
 	if max == 0 {
 		t.Fatal("help body fits this test terminal, so there is no clamp to observe; shorten m.height")
 	}
@@ -475,7 +465,7 @@ func TestHelpOverlayWheelClampsAtBottom(t *testing.T) {
 
 // repeaterWheelTextarea builds a five-row editor whose cursor is on line 10
 // while its viewport is already following that cursor. A native wheel-down
-// message can therefore move the visible window without moving the insertion
+// message can move the visible window without moving the insertion
 // point; starting at a boundary would let a broken cursor-moving translation
 // pass silently by clamping.
 func repeaterWheelTextarea(prefix string) textarea.Model {
@@ -499,9 +489,9 @@ func repeaterWheelTextarea(prefix string) textarea.Model {
 }
 
 // TestRepeaterWheelScrollsFocusedTextareaWithoutMovingCaret guards both
-// editable Repeater sections. The wheel must reach the focused textarea's
-// native viewport handling: rendered content changes, but a subsequent typed
-// character still lands at the original line and column.
+// editable Repeater sections. Wheel events must go to the focused textarea's
+// native viewport handling so rendered content scrolls while a subsequent
+// typed character still inserts at the original line and column.
 func TestRepeaterWheelScrollsFocusedTextareaWithoutMovingCaret(t *testing.T) {
 	tests := []struct {
 		name       string

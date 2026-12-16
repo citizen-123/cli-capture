@@ -1,7 +1,7 @@
 package runner
 
 // UserCredentials is a resolved Unix user identity for a child process. Its
-// fields stay private so callers cannot construct a partial identity that
+// fields are private so callers cannot construct a partial identity that
 // accidentally retains the parent's primary or supplementary groups.
 type UserCredentials struct {
 	uid    uint32

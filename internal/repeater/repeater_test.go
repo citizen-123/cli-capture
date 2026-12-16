@@ -83,7 +83,7 @@ func TestSendEndToEnd(t *testing.T) {
 		b, _ := io.ReadAll(r.Body)
 		gotBody = string(b)
 		w.WriteHeader(200)
-		io.WriteString(w, "ok")
+		_, _ = io.WriteString(w, "ok")
 	}))
 	defer srv.Close()
 
@@ -122,7 +122,7 @@ func TestSendReencodesCapturedGzipBodyAfterSubstitution(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		defer reader.Close()
+		defer func() { _ = reader.Close() }()
 		got, decodeErr = io.ReadAll(reader)
 		w.WriteHeader(http.StatusNoContent)
 	}))
@@ -424,7 +424,7 @@ func TestRenderKeepsEmptyBodyEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer body.Close()
+	defer func() { _ = body.Close() }()
 	got, err := io.ReadAll(body)
 	if err != nil {
 		t.Fatal(err)

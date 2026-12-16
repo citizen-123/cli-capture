@@ -15,32 +15,32 @@ const payload = `{"servers":[{"name":"a"},{"name":"b"}]}`
 func gz(s string) []byte {
 	var buf bytes.Buffer
 	w := gzip.NewWriter(&buf)
-	w.Write([]byte(s))
-	w.Close()
+	_, _ = w.Write([]byte(s))
+	_ = w.Close()
 	return buf.Bytes()
 }
 
 func br(s string) []byte {
 	var buf bytes.Buffer
 	w := brotli.NewWriter(&buf)
-	w.Write([]byte(s))
-	w.Close()
+	_, _ = w.Write([]byte(s))
+	_ = w.Close()
 	return buf.Bytes()
 }
 
 func zs(s string) []byte {
 	var buf bytes.Buffer
 	w, _ := zstd.NewWriter(&buf)
-	w.Write([]byte(s))
-	w.Close()
+	_, _ = w.Write([]byte(s))
+	_ = w.Close()
 	return buf.Bytes()
 }
 
 func rawDeflate(s string) []byte {
 	var buf bytes.Buffer
 	w, _ := flate.NewWriter(&buf, flate.DefaultCompression)
-	w.Write([]byte(s))
-	w.Close()
+	_, _ = w.Write([]byte(s))
+	_ = w.Close()
 	return buf.Bytes()
 }
 

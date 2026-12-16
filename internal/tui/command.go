@@ -10,14 +10,14 @@ import (
 	"github.com/citizen-123/cli-capture/internal/capture"
 )
 
-// The ':' command line — a spike for #9 (explore a vim-style modal UI). It is a
+// The ':' command line, a spike for #9 (explore a vim-style modal UI). It is a
 // discoverable path to actions, some of which have no keybinding at all
 // (:sort size, :export flagged). It deliberately reuses the existing model
-// methods so a command and its key do the exact same thing. Only the traffic
+// methods so a command and its key do the same thing. Only the traffic
 // pane opens it, so ':' never reaches a target that might itself be vim.
 
 // command is one ':' command: how it dispatches and how it documents itself.
-// Keeping the handler and the help text on the same record is deliberate — the
+// Keeping the handler and the help text on the same record is deliberate, the
 // help overlay renders from this table, so a command cannot be added without
 // documenting it, and the two cannot drift the way a parallel list would.
 type command struct {
@@ -33,9 +33,8 @@ var commands = []command{
 	{name: "filter", aliases: []string{"f"}, args: "<query>", desc: "set the flow filter; no argument clears it",
 		run: func(m Model, arg string) (Model, tea.Cmd) {
 			m.fi.SetValue(arg)
-			// Match the '/' key exactly (see onFilterKey): a selection that the
-			// new query pushes out of range goes to the FIRST match, not the
-			// last, or ':filter foo' and '/foo' would land on different rows.
+			// Reset an out-of-range selection to the first match (matching
+			// onFilterKey) so ':filter foo' and '/foo' select the same row.
 			if m.selected >= len(m.visible()) {
 				m.selected = 0
 			}
@@ -78,7 +77,7 @@ var commands = []command{
 	{name: "har", desc: "export every flow as HAR (same as :export har)",
 		run: func(m Model, _ string) (Model, tea.Cmd) { m.status = m.exportHAR(); return m, nil }},
 	// ':flagged' reads as the 'F' view toggle, not as a file write, so that is
-	// what it does. Writing flagged bodies — credentials and all — to disk is
+	// what it does. Writing flagged bodies (credentials and all) to disk is
 	// spelled out in full as ':export flagged'; it is too destructive to sit
 	// behind the more guessable of two near-identical names.
 	{name: "flagged", aliases: []string{"only"}, desc: "show only flagged flows (same as F)",
@@ -124,10 +123,10 @@ func lookupCommand(name string) (command, bool) {
 	return command{}, false
 }
 
-// newCommandLine builds the single-line ':' input. The placeholder stays short
-// and ASCII on purpose: the pane truncates it to the pane width, and a long
-// styled placeholder gets cut mid-escape, bleeding its colour down the list.
-// The full list lives in the help overlay, which is where :help points.
+// newCommandLine builds the single-line ':' input. The placeholder is short
+// and ASCII on purpose: the pane truncates it to fit, and cutting a long
+// styled placeholder mid-escape would bleed color down the list.
+// The full command list is in the help overlay opened by :help.
 func newCommandLine() textinput.Model {
 	ti := textinput.New()
 	ti.Prompt = ":"
@@ -188,12 +187,12 @@ func flowHost(f *capture.Flow) string {
 	return f.ServerAddr
 }
 
-// hostJump moves across host boundaries in the flow list the way } and { move
-// across paragraphs in vim: a run of consecutive flows sharing a host is the
-// "paragraph". Forward lands on the first flow of the next host; backward lands
-// on the first flow of the current host, or of the previous one when the cursor
-// is already there. Neither direction wraps — running out of list stops the
-// motion, so a held } settles on the last host instead of cycling.
+// hostJump moves across host boundaries in the flow list like } and { move
+// across paragraphs in vim, treating consecutive flows for one host as a
+// "paragraph." Forward moves to the first flow of the next host. Backward moves
+// to the first flow of the current host, or of the previous host when the
+// cursor is already there. Motion stops at the list ends instead of wrapping,
+// so holding } stops at the last host instead of cycling.
 func hostJump(vis []*capture.Flow, from, dir, count int) int {
 	if len(vis) == 0 {
 		return 0
@@ -227,7 +226,7 @@ func hostJump(vis []*capture.Flow, from, dir, count int) int {
 	return i
 }
 
-// clearMotion discards a half-typed motion — a numeric prefix or a lone 'g'
+// clearMotion discards a half-typed motion, a numeric prefix or a bare 'g'
 // waiting for its pair. Anything that takes focus away from the traffic list
 // calls this, so a stale count can never attach itself to a later keystroke.
 func (m Model) clearMotion() Model {
@@ -235,7 +234,7 @@ func (m Model) clearMotion() Model {
 	return m
 }
 
-// digit reports the value of a single 0-9 keystroke, for the vim-style numeric
+// digit reports the value of a 0-9 keystroke, for the vim-style numeric
 // prefix in the traffic list.
 func digit(s string) (int, bool) {
 	if len(s) == 1 && s[0] >= '0' && s[0] <= '9' {

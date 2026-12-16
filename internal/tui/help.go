@@ -36,7 +36,7 @@ func (m Model) helpBody() string {
 		}
 
 		// Space before every section except the first one actually rendered, so
-		// a fully-unbound leading context doesn't open the overlay with a blank.
+		// a fully unbound leading context doesn't open the overlay with a blank.
 		if wrote {
 			b.WriteString("\n")
 		}
@@ -170,10 +170,9 @@ func (m Model) helpView() string {
 }
 
 // helpViewAt renders the overlay windowed to a terminal of h rows, starting at
-// line `scroll`. The body is well over 80 lines, so on any real terminal some of
-// it is off-screen — clipping alone would mean the ':' commands, which sit near
-// the bottom, could never be read. Scrolling is what makes the table that
-// documents itself actually reachable.
+// line `scroll`. The body is over 80 lines, so part of it is off-screen on a
+// typical terminal. Clipping alone would hide the ':' commands near the bottom,
+// so scrolling makes the full help text readable.
 func (m Model) helpViewAt(h, scroll int) string {
 	body := m.helpBody()
 	if h <= 0 {
@@ -194,8 +193,8 @@ func (m Model) helpViewAt(h, scroll int) string {
 }
 
 // clampHelpScroll bounds helpScroll to the overlay's scrollable range. Both
-// input paths into the overlay end here — onHelpKey for j/k/G/gg, onHelpMouse
-// for the wheel — so the two cannot drift into disagreeing about where the
+// input paths into the overlay end here, onHelpKey for j/k/G/gg, onHelpMouse
+// for the wheel, so the two cannot drift into disagreeing about where the
 // bottom is.
 func (m Model) clampHelpScroll() Model {
 	if max := m.maxHelpScroll(m.height); m.helpScroll > max {

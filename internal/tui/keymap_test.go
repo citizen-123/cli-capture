@@ -73,9 +73,9 @@ func TestOverridesRebindAndUnbind(t *testing.T) {
 	}
 }
 
-// Ctrl+Space is the leader people reach for when a target app claims the ctrl
-// letters. Terminals send NUL for it, which bubbletea names "ctrl+@", so the
-// name a user types has to resolve to that key type.
+// Ctrl+Space is a common leader when a target app claims the ctrl letters.
+// Terminals send NUL for it, which bubbletea calls "ctrl+@," so the configured
+// leader string must resolve to that key type.
 func TestNewKeyMapAcceptsCtrlSpace(t *testing.T) {
 	km, err := NewKeyMap("ctrl+space", nil)
 	if err != nil {
@@ -224,7 +224,7 @@ func TestEveryDefaultActionIsAKnownAction(t *testing.T) {
 		}
 	}
 	// Each advertised action must be bindable in the context that dispatches it
-	// (validation is per context, so it's only accepted where it can fire).
+	// (validation is per context, so it's only accepted where it can run).
 	for ctx, binds := range defaults {
 		for _, b := range binds {
 			if _, err := NewKeyMap("", map[string]map[string]string{ctx: {"Q": string(b.action)}}); err != nil {
@@ -271,7 +271,7 @@ func TestHelpFollowsTheKeymap(t *testing.T) {
 
 func TestHelpCoversEveryBoundAction(t *testing.T) {
 	// The old help was a second hand-written list and had drifted from the
-	// dispatch; this asserts the two can't disagree again.
+	// dispatch. This test checks that the two agree.
 	out := (Model{}).helpView()
 	for ctx, binds := range defaults {
 		for _, b := range binds {

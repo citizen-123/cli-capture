@@ -7,9 +7,9 @@ import (
 )
 
 // rect is a half-open screen region: columns [X, X+W), rows [Y, Y+H). Mouse
-// hit-testing works in absolute terminal coordinates (what tea.MouseMsg.X/Y
-// report), so rects are anchored at the top-left of the whole screen, not a
-// pane's own content.
+// hit-testing works in absolute terminal coordinates (what the MouseMsg X and
+// Y fields report), so rects are anchored at the top-left of the whole screen,
+// not a pane's own content.
 type rect struct {
 	X, Y, W, H int
 }
@@ -18,47 +18,45 @@ func (r rect) contains(x, y int) bool {
 	return x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H
 }
 
-// paneRects returns the on-screen bounding boxes — lipgloss border included —
+// paneRects returns the on-screen bounding boxes, lipgloss border included,
 // for the left and right panes. Both View() (via paneBoxWidths → leftPaneWidth
 // / rightPaneWidth) and mouse hit-testing derive their geometry from the same
-// paneBoxWidths split, so a click always maps to the row actually drawn — and
+// paneBoxWidths split, so a click always maps to the row actually drawn, and
 // the two boxes sum to exactly m.width, at whatever splitRatio the operator has
 // dragged the divider to.
 func (m Model) paneRects() (left, right rect) {
-	boxH := m.height - 1 // the status bar owns the last row
+	boxH := m.height - 1 // the status bar occupies the last row
 	leftBox, rightBox := m.paneBoxWidths()
 	left = rect{X: 0, Y: 0, W: leftBox, H: boxH}
 	right = rect{X: leftBox, Y: 0, W: rightBox, H: boxH}
 	return left, right
 }
 
-// contentGrid returns the interior grid (cols, rows) a pane box's content
-// renders into: the border (2 cols, 2 rows) comes off first, then the small
-// margin View() leaves at the pane's right and bottom edge (see leftSize's
-// callers — m.screen.Render and renderTraffic are both sized this way).
-// Hit-testing divides a click up the same way so it never drifts from what's
-// actually drawn.
+// contentGrid returns the interior grid (cols, rows) available for a pane's
+// content after subtracting the border (2 cols, 2 rows) and the right/bottom
+// margin left by View() (matching leftSize, screen Render, and renderTraffic).
+// Hit-testing uses the same grid so clicks stay aligned with drawn content.
 func contentGrid(box rect) (cols, rows int) {
 	paneW, paneH := box.W-2, box.H-2
 	return paneW - 2, paneH - 1
 }
 
-// onMouse dispatches a mouse event to whichever pane it landed in — after the
+// onMouse dispatches a mouse event to whichever pane it hit, after the
 // modal states have had their say.
 //
-// The gate below mirrors the precedence Update's tea.KeyMsg branch already
+// The gate below mirrors the precedence Update's key-message branch already
 // establishes, because a mouse event is no less modal than a keystroke. Where
 // it splits the states differently is on what View() actually draws:
 //
 //   - showHelp and repeating paint over the WHOLE screen, so the panes are not
 //     on it and a click has nothing behind the overlay to hit. Both are handled
 //     here, and both route the wheel to the thing that is on screen.
-//   - filtering and cmdline leave both panes drawn, but a focused text input
-//     owns the input stream — no keystroke reaches a pane while one is open, so
-//     no click should either.
-//   - editing and viewing replace the RIGHT pane's content and own the keyboard
-//     stream. Mouse input can still reach that visible right-pane content, but
-//     the left pane stays inactive so its border cannot claim a focus that
+//   - filtering and cmdline leave both panes drawn, while the focused text
+//     input takes keyboard input. Panes do not receive keystrokes while one is
+//     open, so clicks are ignored too.
+//   - editing and viewing replace the RIGHT pane's content and capture keyboard
+//     input. Mouse input still goes to that visible right-pane content, while
+//     the left pane remains inactive so its border cannot take a focus that
 //     keyboard routing does not honor.
 func (m Model) onMouse(ev tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if m.width == 0 {
@@ -91,11 +89,11 @@ func (m Model) onMouse(ev tea.MouseMsg) (tea.Model, tea.Cmd) {
 const wheelLines = 3
 
 // onHelpMouse handles mouse input while the help overlay is up. The wheel
-// scrolls it, clamped exactly the way onHelpKey clamps j/k — the body runs well
+// scrolls it, clamped exactly the way onHelpKey clamps j/k, the body runs well
 // past a screen, so scrolling is what makes the ':' commands near the bottom
 // reachable at all, and the wheel is the obvious way to ask for it. Everything
 // else is swallowed: the overlay is the only thing drawn, so a click has
-// nothing to land on and must not disturb the panes hidden behind it.
+// nothing to hit and must not disturb the panes hidden behind it.
 func (m Model) onHelpMouse(ev tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if ev.Action != tea.MouseActionPress {
 		return m, nil
@@ -112,7 +110,7 @@ func (m Model) onHelpMouse(ev tea.MouseMsg) (tea.Model, tea.Cmd) {
 }
 
 // onRepeaterMouse handles mouse input while the Repeater modal is up. Like the
-// help overlay it owns the whole screen, so clicks are swallowed; the wheel
+// help overlay it covers the whole screen, so clicks are swallowed; the wheel
 // goes to whichever section has focus, which is the same fall-through
 // onRepeaterKey uses for keys it doesn't claim. textarea forwards MouseMsg to
 // its private viewport and then keeps the logical cursor visible, so Request
@@ -135,8 +133,8 @@ func (m Model) onRepeaterMouse(ev tea.MouseMsg) (tea.Model, tea.Cmd) {
 
 // onLeftPaneMouse focuses the terminal pane and forwards the event to the
 // emulator, translated to coordinates relative to the pane's content area.
-// Whether the child actually asked for mouse input — and how it gets
-// encoded — is the emulator's call (see terminal.Emulator.ForwardMouse); the
+// Whether the child actually asked for mouse input, and how it gets
+// encoded, is the emulator's call (see the emulator ForwardMouse method); the
 // TUI's only job is the hit-testing and the coordinate translation.
 func (m Model) onLeftPaneMouse(ev tea.MouseMsg, box rect) (tea.Model, tea.Cmd) {
 	m.focus = focusTerminal
@@ -177,7 +175,7 @@ var (
 // PgUp/PgDn keypress instead of a mouse-wheel report.
 //
 // Forwarding the wheel verbatim is technically the faithful thing to do, and it
-// is what a child with mouse tracking on receives from a normal terminal — but
+// is what a child with mouse tracking on receives from a normal terminal, but
 // full-screen targets then scroll a line or so per notch, which reads like
 // tapping the arrow keys and takes forever to get anywhere in a long
 // transcript. Sending page keys makes the wheel move a screenful, which is what
@@ -201,7 +199,7 @@ func wheelPageKey(ev tea.MouseMsg) ([]byte, bool) {
 }
 
 // mouseButtons maps bubbletea's mouse button vocabulary onto the terminal
-// package's neutral one — the one place tea.MouseMsg crosses into the
+// package's neutral one, the one place a bubbletea mouse message crosses into the
 // terminal package's types, so terminal itself never needs to import
 // bubbletea.
 var mouseButtons = map[tea.MouseButton]terminal.MouseButton{
@@ -219,10 +217,10 @@ var mouseButtons = map[tea.MouseButton]terminal.MouseButton{
 	tea.MouseButton11:         terminal.MouseButton11,
 }
 
-// toMouseEvent translates a bubbletea mouse message, already known to have
-// landed inside the terminal pane's content area at (col, row), into the
-// terminal package's neutral MouseEvent. ok is false for events with nothing
-// worth forwarding: no button held and nothing moving.
+// toMouseEvent translates a bubbletea mouse message inside the terminal pane's
+// content area at (col, row) into the terminal package's neutral MouseEvent.
+// ok is false for events with nothing to forward (no button held and no
+// motion).
 func toMouseEvent(ev tea.MouseMsg, col, row int) (terminal.MouseEvent, bool) {
 	button, ok := mouseButtons[ev.Button]
 	if !ok {
@@ -272,11 +270,10 @@ func (m Model) onRightPaneMouse(ev tea.MouseMsg, box rect) (tea.Model, tea.Cmd) 
 		return m, nil // the pane is showing the editor/detail view, not the list
 	}
 	if idx, ok := m.clickedFlowIndex(row, rows); ok {
-		// First click on a row selects it; clicking the row that is already
-		// selected opens it, the same path "enter" takes. bubbletea reports no
-		// click count, so click-again is how you get open-on-click without
-		// hand-rolling double-click timing — and it keeps "just move the
-		// selection" available, which a plain open-on-first-click would lose.
+		// Clicking an unselected row selects it, while clicking the selected
+		// row opens detail view like pressing enter. This provides
+		// open-on-click without double-click timing (bubbletea does not report
+		// a click count) and still supports selecting a row with one click.
 		if idx == m.selected {
 			m.openDetail()
 		}
@@ -316,7 +313,7 @@ func (m Model) onRightPaneWheel(ev tea.MouseMsg) (tea.Model, tea.Cmd) {
 //
 // bubbles' textarea forwards mouse messages to its private viewport, then
 // repositions that viewport only as needed to keep the logical cursor visible.
-// Using its native path therefore scrolls around an interior caret without
+// Using its native path scrolls around an interior caret without
 // changing where the next character is inserted.
 func (m Model) wheelEditor(ev tea.MouseMsg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
@@ -329,7 +326,7 @@ func (m Model) wheelEditor(ev tea.MouseMsg) (tea.Model, tea.Cmd) {
 // command line when either is shown) and how many rows the list itself gets
 // once the header/filter/cmdline/paused prompt have taken their share of h.
 // renderTraffic and clickedFlowIndex both call this so the two can't disagree
-// about where a row lands on screen.
+// about where a row appears on screen.
 func trafficRowLayout(h int, filterLineShown, cmdlineShown, pausedShown bool) (listTop, listRows int) {
 	listTop = 1 // header
 	reserved := 1
@@ -353,9 +350,8 @@ func trafficRowLayout(h int, filterLineShown, cmdlineShown, pausedShown bool) (l
 
 // flowRowIndex maps a click at content row y to an index into a visible-flows
 // slice of length nVis, replicating the scroll window renderTraffic computes
-// so a click always lands on the row the user actually sees. ok is false for
-// clicks on the header/filter/cmdline rows or past the end of the (possibly
-// short) visible list — never a panic, just "nothing there."
+// so a click always hits the row the user sees. ok is false for clicks on the
+// header, filter, or command line rows or past the end of the visible list.
 func flowRowIndex(y, h, nVis, selected int, filterLineShown, cmdlineShown, pausedShown bool) (idx int, ok bool) {
 	listTop, listRows := trafficRowLayout(h, filterLineShown, cmdlineShown, pausedShown)
 	if y < listTop {

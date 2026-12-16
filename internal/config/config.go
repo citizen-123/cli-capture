@@ -1,16 +1,16 @@
-// Package config loads cli-capture's user configuration: the theme and the
-// keymap, as JSON, from one or more files.
+// Package config loads cli-capture's JSON user configuration (theme and keymap)
+// from one or more files.
 //
 // Resolution order, each layer overriding the one before it:
 //
 //	built-in defaults
-//	~/.config/cli-capture/config.json      (or $XDG_CONFIG_HOME/cli-capture)
+//	~/.config/cli-capture/config.json      (or under the XDG config directory)
 //	each -config file, in the order given
 //
 // A -config value that looks like a bare name rather than a path resolves to a
 // preset in the config directory: `-config work` loads
-// ~/.config/cli-capture/work.json. Several may be given — `-config base,dark`
-// or a repeated flag — and they merge left to right, so a preset can carry one
+// ~/.config/cli-capture/work.json. Several may be given, `-config base,dark`
+// or a repeated flag, and they merge left to right. A preset can define one
 // override without restating everything before it.
 //
 // Missing files are only tolerated for the default: a -config file that isn't
@@ -58,8 +58,8 @@ type Loaded struct {
 	Files []string
 }
 
-// Dir is the directory holding config.json and any presets:
-// $XDG_CONFIG_HOME/cli-capture, falling back to ~/.config/cli-capture.
+// Dir returns the directory containing config.json and presets. It prefers the
+// XDG config directory when set and falls back to ~/.config/cli-capture.
 func Dir() string {
 	if x := os.Getenv("XDG_CONFIG_HOME"); x != "" {
 		return filepath.Join(x, "cli-capture")
@@ -75,14 +75,14 @@ func Dir() string {
 // base layer when one is).
 func DefaultPath() string { return filepath.Join(Dir(), "config.json") }
 
-// LegacyPath is where config lived when it shared the data directory. It is
-// read only when DefaultPath doesn't exist, so an existing install keeps
-// working without being silently overridden by an empty new-style file.
+// LegacyPath is where config lived when it shared the data directory. Load
+// reads it only when DefaultPath doesn't exist. Existing installs keep working
+// without being overridden by an empty new-style file.
 func LegacyPath(dataDir string) string { return filepath.Join(dataDir, "config.json") }
 
-// Resolve turns a -config value into a path. Anything containing a path
-// separator, starting with "." or "~", or ending in .json is taken as a path;
-// everything else is a preset name in Dir().
+// Resolve turns a -config value into a path. Values with a path separator, a
+// leading dot or tilde, or a .json suffix are treated as file paths. Any other
+// value resolves to a preset name in Dir().
 func Resolve(spec string) string {
 	spec = strings.TrimSpace(spec)
 	if spec == "" {
@@ -111,8 +111,8 @@ func Split(v string) []string {
 	return out
 }
 
-// Paths collects -config values. It implements flag.Value so the flag can be
-// repeated *and* comma-separated, rather than the last one silently winning.
+// Paths collects -config values. It satisfies the standard flag Value interface
+// so callers can repeat the flag and pass comma-separated lists.
 type Paths []string
 
 func (p *Paths) String() string { return strings.Join(*p, ",") }
@@ -130,7 +130,7 @@ func ReadFile(path string) (Config, error) {
 	if err != nil {
 		return c, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	dec := json.NewDecoder(f)
 	dec.DisallowUnknownFields()
@@ -179,7 +179,7 @@ func (c *Config) Merge(other Config) {
 
 // Load reads the default config (or the legacy one) and then each spec in
 // order, merging as it goes. dataDir is the -dir value, used only to find a
-// legacy config; pass "" to skip that lookup.
+// legacy config. Pass "" to skip that lookup.
 func Load(specs []string, dataDir string) (*Loaded, error) {
 	out := &Loaded{}
 
@@ -191,7 +191,7 @@ func Load(specs []string, dataDir string) (*Loaded, error) {
 	case !errors.Is(err, fs.ErrNotExist):
 		return nil, err
 	case dataDir != "":
-		// No new-style config; fall back to the old location if it's there.
+		// No new-style config found. Fall back to the old location if present.
 		legacy := LegacyPath(dataDir)
 		cfg, err := ReadFile(legacy)
 		if err == nil {

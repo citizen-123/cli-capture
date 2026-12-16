@@ -10,9 +10,10 @@ import (
 
 // ApplyRedirect installs the redirect rules for uid→proxyPort using whichever
 // backend is available (nft preferred, else iptables) and returns a teardown
-// function. Requires root (CAP_NET_ADMIN). Any stale cli_capture rules are
-// flushed first, and a partially-applied ruleset is rolled back on error — so
-// the firewall is never left half-configured. Returns the backend binary used.
+// function. Requires root with network-admin privileges. Any stale cli_capture
+// rules are flushed first, and a partially applied ruleset is rolled back on
+// error, so the firewall is never left half-configured. Returns the backend
+// binary used.
 func ApplyRedirect(proxyPort, uid int) (teardown func() error, backend string, err error) {
 	if os.Geteuid() != 0 {
 		return nil, "", fmt.Errorf("transparent: applying rules needs root (CAP_NET_ADMIN)")

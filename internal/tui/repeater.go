@@ -21,9 +21,9 @@ const (
 	repFocusResp
 )
 
-// repeaterState holds the Repeater modal: an editable raw request (with
-// {{markers}}), a payloads editor, the selected attack mode, and the last
-// response (shown inline so you don't have to leave to see the result).
+// repeaterState holds the Repeater modal state, including the raw request
+// editor (with {{markers}}), the payloads editor, the attack mode, and the
+// inline last-response viewer.
 type repeaterState struct {
 	base    *repeater.Template // origin scheme/host/secure to send against
 	req     textarea.Model     // raw request, editable, may contain {{markers}}
@@ -35,7 +35,7 @@ type repeaterState struct {
 	result  string
 }
 
-// --- messages ---
+// Messages.
 
 type repeaterResultMsg struct {
 	flow *capture.Flow
@@ -68,7 +68,7 @@ func (m *Model) openRepeater() {
 }
 
 // onRepeaterKey drives the modal. Ctrl+S runs it, Ctrl+O cycles the attack mode,
-// Tab switches editors, Esc closes; other keys type into the focused editor.
+// Tab switches editors, and Esc closes. Other keys type into the focused editor.
 func (m Model) onRepeaterKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch m.km().Action(ctxRepeater, k.String()) {
 	case ActQuit:
@@ -112,10 +112,11 @@ func (m Model) onRepeaterKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// runRepeater returns a command that sends the request(s). Single mode sends
-// once; attack modes enumerate payload combinations and send each inside the
-// command. Every result is added to the store, so it streams into the traffic
-// list (which doubles as the results table) without blocking the UI goroutine.
+// runRepeater returns a command that sends the configured requests. Single mode
+// sends one request, while attack modes enumerate payload combinations and send
+// each inside the command. Each result is added to the store and streams into
+// the traffic list, which displays the results without blocking the UI
+// goroutine.
 func (m Model) runRepeater(tmpl *repeater.Template) tea.Cmd {
 	payloads := repeater.ParsePayloads(m.rep.payload.Value())
 	store := m.store

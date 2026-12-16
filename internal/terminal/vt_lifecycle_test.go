@@ -12,12 +12,12 @@ import (
 
 // readWithTimeout reads whatever is available on r within timeout, or
 // returns "" if nothing arrived within it. Mouse bytes only appear on r once
-// VT's pumpReplies goroutine pulls them out of the emulator's io.Pipe and
-// writes them here, and Read() on an empty pipe blocks forever — a bare Read
+// VT's pumpReplies goroutine pulls them out of the emulator's Go pipe and
+// writes them here, and Read() on an empty pipe blocks forever, a bare Read
 // would hang a test that's checking "nothing should be forwarded" rather
 // than fail it. Every caller in this file reads at most once per pipe, so a
-// timed-out call's goroutine — left blocked until the pipe is closed at test
-// end — never has a second read on the same fd to race against.
+// timed-out call's goroutine (left blocked until the pipe is closed at test
+// end) doesn't race against a second read on the same fd.
 func readWithTimeout(t *testing.T, r *os.File, timeout time.Duration) string {
 	t.Helper()
 	type result struct {
@@ -37,26 +37,26 @@ func readWithTimeout(t *testing.T, r *os.File, timeout time.Duration) string {
 		}
 		return res.s
 	case <-time.After(timeout):
-		return "" // nothing arrived in time — the caller decides if that's expected
+		return "" // nothing arrived in time, the caller decides if that's expected
 	}
 }
 
 // TestVTForwardMouseGatesOnChildOptIn pins the safety rule that used to live
 // in the TUI as MouseEnabled/MouseSGR checks: cli-capture must never inject
-// mouse-shaped bytes into a child that never asked for them. x/vt's
-// SendMouse now owns that gate internally (see ForwardMouse).
+// mouse-report bytes into a child that never asked for them. x/vt's
+// SendMouse now enforces that gate internally (see ForwardMouse).
 //
 // It proves the "before DECSET, nothing" half by forwarding a click, then
 // enabling tracking, then forwarding the same click again, and reading only
 // once: if the first (disabled) ForwardMouse had leaked any bytes onto the
-// pipe, this single read would see them prefixed onto — or instead of — the
-// second click's SGR sequence. There's nowhere for a leak to hide.
+// pipe, this read would see them prefixed onto (or instead of) the second
+// click's SGR sequence. There's nowhere for a leak to hide.
 func TestVTForwardMouseGatesOnChildOptIn(t *testing.T) {
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatalf("os.Pipe: %v", err)
 	}
-	defer r.Close()
+	defer func() { _ = r.Close() }()
 
 	vt := NewVT(20, 5, w)
 	defer func() {
@@ -82,8 +82,8 @@ func TestVTForwardMouseGatesOnChildOptIn(t *testing.T) {
 // TestVTForwardMouseEncoding drives a range of buttons and modifiers through
 // a mouse-enabled emulator and checks the SGR bytes it produces against
 // xterm's documented button-code encoding (shift=4, alt=8, ctrl=16,
-// motion=32, wheel=64), not against any one decoder's inverse — the two
-// derivations should agree independently.
+// motion=32, wheel=64) rather than a decoder's inverse. Both derivations must
+// agree independently.
 func TestVTForwardMouseEncoding(t *testing.T) {
 	tests := []struct {
 		name string
@@ -99,7 +99,7 @@ func TestVTForwardMouseEncoding(t *testing.T) {
 		{"wheel up", MouseEvent{X: 6, Y: 2, Button: MouseButtonWheelUp, Action: MouseActionPress}, "\x1b[<64;7;3M"},
 		{"wheel down", MouseEvent{X: 6, Y: 2, Button: MouseButtonWheelDown, Action: MouseActionPress}, "\x1b[<65;7;3M"},
 		{
-			"wheel never gains the motion bit", // 96 would decode as a drag, not a scroll
+			"wheel never gains the motion bit", // 96 would decode as a drag instead of a scroll
 			MouseEvent{X: 6, Y: 2, Button: MouseButtonWheelUp, Action: MouseActionMotion},
 			"\x1b[<64;7;3M",
 		},
@@ -116,7 +116,7 @@ func TestVTForwardMouseEncoding(t *testing.T) {
 			if err != nil {
 				t.Fatalf("os.Pipe: %v", err)
 			}
-			defer r.Close()
+			defer func() { _ = r.Close() }()
 
 			vt := NewVT(20, 5, w)
 			defer func() {
@@ -145,12 +145,12 @@ func TestVTCloseStopsReplyPumpWithoutLeaking(t *testing.T) {
 	if err != nil {
 		t.Fatalf("os.Pipe: %v", err)
 	}
-	defer r.Close()
+	defer func() { _ = r.Close() }()
 
 	vt := NewVT(10, 2, w)
-	// Close must return promptly (it blocks on the pump's done channel) —
-	// if the pump were leaking instead of exiting on io.EOF, this call would
-	// hang and the test would time out rather than fail cleanly.
+	// Close must return promptly because it blocks on the pump's done channel.
+	// If the pump were leaking instead of exiting on EOF, this call would hang
+	// and the test would time out rather than fail cleanly.
 	if err := vt.Close(); err != nil {
 		t.Errorf("Close: %v", err)
 	}
@@ -164,7 +164,7 @@ func TestVTCloseStopsReplyPumpWithoutLeaking(t *testing.T) {
 // Removing Close from VT's operation lock makes this test report a race on
 // VT's lifecycle state. Calling x/vt's Close from it also exposes the upstream
 // Read/Write/Close race. Removing the closed-state checks lets Write mutate the
-// emulator after shutdown instead of returning io.ErrClosedPipe.
+// emulator after shutdown instead of returning ErrClosedPipe.
 func TestVTCloseCoordinatesWithPublicOperations(t *testing.T) {
 	vt := NewVT(20, 5, io.Discard)
 	if _, err := vt.Write([]byte("\x1b[?1000h\x1b[?1006h")); err != nil {
@@ -219,8 +219,8 @@ func TestVTCloseCoordinatesWithPublicOperations(t *testing.T) {
 }
 
 // blockingWriter parks the first Write it receives until release is closed,
-// standing in for the target's PTY once a stalled child has stopped draining
-// it. entered closes as the Write parks, so a test can wait for the pump to be
+// simulating the target's PTY once a stalled child has stopped draining it.
+// entered closes as the Write parks, so a test can wait for the pump to be
 // definitively stuck rather than sleeping and hoping.
 type blockingWriter struct {
 	once    sync.Once
@@ -302,13 +302,13 @@ func writeVTWithin(v *VT, p string, timeout time.Duration) error {
 //
 // The reply drain and target writer are now separate, so Close can stop a drain
 // parked in Read and a writer parked on its queue. The one parking spot it
-// still cannot wake is the external resp.Write call itself, where the writer
+// still cannot wake is the external Write call on resp itself, where the writer
 // sits whenever the child has stopped draining its PTY. Darwin will not take a
 // write deadline on a PTY master to fix that at the cause. Waiting without a
 // bound there turns a wedged child into a wedged quit.
 //
 // The second query is essential: it proves the emulator's sole pipe reader is
-// still draining after the first reply parks in resp.Write. Close must then
+// still draining after the first reply parks in resp Write. Close must then
 // return within its bound while that external write remains stalled. The writer
 // blocks unconditionally because a real full PTY only reaches that state by
 // timing.
@@ -347,9 +347,10 @@ func TestVTCloseReturnsAfterSecondReplyWithStalledWriter(t *testing.T) {
 }
 
 // TestVTWriteErrorDoesNotStopEmulatorDrain guards the x/vt pipe's single-reader
-// invariant. A target PTY write error may stop forwarding, but it must not stop
-// the goroutine draining the emulator: query replies and mouse reports write to
-// an unbuffered io.Pipe, and without that reader every later producer blocks.
+// invariant. A write error on the target PTY may stop forwarding, but it must
+// not stop the goroutine draining the emulator. Query replies and mouse reports
+// write to an unbuffered Go pipe, and without that reader every later producer
+// blocks.
 func TestVTWriteErrorDoesNotStopEmulatorDrain(t *testing.T) {
 	w := newFailingWriter()
 	vt := NewVT(20, 5, w)
@@ -384,11 +385,11 @@ func TestVTWriteErrorDoesNotStopEmulatorDrain(t *testing.T) {
 }
 
 // TestVTStalledTargetDropsNewestRepliesAtBoundedCapacity proves both sides of
-// the saturation policy. The first write is already parked in resp.Write; the
-// next 64 chunks fill the fixed FIFO exactly; the following 8 cursor replies and
-// one mouse report are the newest and must be dropped. Every synchronous query
-// and ForwardMouse call must still return because pumpReplies remains available
-// to drain x/vt's unbuffered pipe.
+// the saturation policy. The first write is already parked in resp Write, and
+// the next 64 chunks fill the fixed FIFO exactly. After that, 8 cursor replies
+// and one mouse report arrive as the newest chunks and must be dropped. Every
+// synchronous query and ForwardMouse call must still return because pumpReplies
+// remains available to drain x/vt's unbuffered pipe.
 //
 // Once the target resumes, the writer receives the in-flight chunk followed by
 // the 64 queued chunks in FIFO order, but none of the 8 overflow chunks. A
@@ -476,9 +477,10 @@ func TestVTStalledTargetDropsNewestRepliesAtBoundedCapacity(t *testing.T) {
 // TestVTSaturatedReplyDrainDoesNotBlockOnLogging guards the drain's other
 // output boundary. Once the target writer parks and the 64-chunk FIFO fills,
 // dropping a chunk must not synchronously write telemetry: the process logger
-// is an arbitrary io.Writer too, and a slow log file would otherwise replace
-// the PTY deadlock with the same deadlock one line later. Repeated mouse reports
-// would also amplify one stalled target into unbounded log traffic.
+// writes to an arbitrary writer too, and a slow log file would otherwise
+// replace the PTY deadlock with the same deadlock one line later. Repeated
+// mouse reports would also amplify one stalled target into unbounded log
+// traffic.
 func TestVTSaturatedReplyDrainDoesNotBlockOnLogging(t *testing.T) {
 	const replyFIFOSize = 64
 
@@ -489,8 +491,9 @@ func TestVTSaturatedReplyDrainDoesNotBlockOnLogging(t *testing.T) {
 	target := newBlockingWriter()
 	vt := NewVT(20, 5, target)
 	defer func() {
-		// log.Logger holds its mutex across Output.Write, so unblock that Write
-		// before asking SetOutput to take the mutex and restore global state.
+		// The standard Logger locks its mutex across Output writes, so unblock
+		// that Write before asking SetOutput to take the mutex and restore global
+		// state.
 		close(blockedLog.release)
 		log.SetOutput(oldLogOutput)
 		close(target.release)
@@ -512,7 +515,7 @@ func TestVTSaturatedReplyDrainDoesNotBlockOnLogging(t *testing.T) {
 		}
 	}
 	// This reply is the first newest chunk dropped at capacity. Against the
-	// regression it parks the sole emulator reader in log.Printf.
+	// regression it parks the only emulator reader inside the logger.
 	if err := writeVTWithin(vt, "\x1b[2;7H\x1b[6n", time.Second); err != nil {
 		t.Fatalf("first overflow query: %v", err)
 	}
@@ -520,9 +523,9 @@ func TestVTSaturatedReplyDrainDoesNotBlockOnLogging(t *testing.T) {
 	select {
 	case <-blockedLog.entered:
 		// Continue: the next query below proves whether parking the logger also
-		// parked the sole emulator reader.
+		// parked the only emulator reader.
 	case <-time.After(100 * time.Millisecond):
-		// No synchronous drop log is the desired implementation.
+		// No synchronous drop log is the desired behavior.
 	}
 	if err := writeVTWithin(vt, "\x1b[3;4H\x1b[6n", time.Second); err != nil {
 		t.Fatalf("query after saturated drop: %v; drop telemetry blocked the emulator drain", err)
@@ -584,8 +587,8 @@ func TestVTCloseCanBeCalledMoreThanOnce(t *testing.T) {
 }
 
 // TestVTCloseIsPromptWhenThePumpCanExit guards the other half of the bound: the
-// grace period is a ceiling for the stuck case, not a delay every shutdown
-// pays. An ordinary Close must still return as soon as the pump is gone.
+// grace period caps the stuck case instead of delaying every shutdown. An
+// ordinary Close must still return as soon as the pump is gone.
 func TestVTCloseIsPromptWhenThePumpCanExit(t *testing.T) {
 	vt := NewVT(10, 2, io.Discard)
 

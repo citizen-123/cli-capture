@@ -29,7 +29,7 @@ func (e *recordingEmulator) ForwardMouse(ev terminal.MouseEvent) {
 	e.forwarded = append(e.forwarded, ev)
 }
 
-// leftPaneHarness wires a Model to a real pipe standing in for the child PTY,
+// leftPaneHarness wires a Model to a real pipe in place of the child PTY,
 // and returns a reader for whatever the model writes to it.
 func leftPaneHarness(t *testing.T) (Model, *os.File, *recordingEmulator) {
 	t.Helper()
@@ -38,8 +38,8 @@ func leftPaneHarness(t *testing.T) (Model, *os.File, *recordingEmulator) {
 		t.Fatalf("os.Pipe: %v", err)
 	}
 	t.Cleanup(func() {
-		r.Close()
-		w.Close()
+		_ = r.Close()
+		_ = w.Close()
 	})
 	emu := &recordingEmulator{}
 	m := Model{
@@ -74,10 +74,9 @@ func readWithin(t *testing.T, r *os.File, d time.Duration) string {
 	}
 }
 
-// TestWheelOverTerminalPaneSendsPageKeys is the behaviour change: a wheel notch
-// over the hosted app pages, rather than nudging it a line at a time. Claude
-// Code (and any target that enables mouse tracking) would otherwise receive a
-// raw wheel report and scroll line-wise.
+// TestWheelOverTerminalPaneSendsPageKeys verifies that a wheel notch over the
+// hosted app sends a page key. Claude Code (and any target that enables mouse
+// tracking) would otherwise receive a raw wheel report and scroll line-wise.
 func TestWheelOverTerminalPaneSendsPageKeys(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -110,7 +109,7 @@ func TestWheelOverTerminalPaneSendsPageKeys(t *testing.T) {
 }
 
 // TestWheelReleaseDoesNotPageTwice guards the duplicate-paging failure: bubbletea
-// can report companion release/motion events for a single notch, and acting on
+// can report companion release/motion events for one notch, and acting on
 // each would move two screenfuls per physical scroll.
 func TestWheelReleaseDoesNotPageTwice(t *testing.T) {
 	m, r, emu := leftPaneHarness(t)
@@ -157,7 +156,7 @@ func TestNonWheelMouseStillForwards(t *testing.T) {
 }
 
 // TestWheelWithNoPtyDoesNotPanic covers a Target that exists but was never
-// started — the shape several existing tests construct.
+// started, matching the setup several existing tests construct.
 func TestWheelWithNoPtyDoesNotPanic(t *testing.T) {
 	m := Model{
 		width: 100, height: 40, splitRatio: 0.5,

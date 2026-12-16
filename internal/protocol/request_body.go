@@ -51,8 +51,9 @@ func CapturedRequestBody(f *capture.Flow) (RequestBody, error) {
 }
 
 // EncodeRequestBody is the authoritative logical-to-wire conversion used by
-// replay and repeater. HTTP Content-Encoding is applied last, after any caller
-// edits or template substitution; gRPC messages are framed first.
+// replay and repeater. gRPC messages are framed first, and HTTP
+// Content-Encoding is applied last after any caller edits or template
+// substitution.
 func EncodeRequestBody(proto capture.Protocol, header http.Header, body RequestBody) ([]byte, error) {
 	var logical []byte
 	switch proto {

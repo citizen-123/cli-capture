@@ -48,15 +48,15 @@ func TestIsGRPCContentType(t *testing.T) {
 	}
 }
 
-// stubRT stands in for the upstream HTTP/2 transport. It drains the request body
-// (so request-side gRPC parsing runs) and returns a canned gRPC response with a
-// status trailer.
+// stubRT replaces the upstream HTTP/2 transport in tests. It drains the request
+// body (so request-side gRPC parsing runs) and returns a canned gRPC response
+// with a status trailer.
 type stubRT struct{ respBody []byte }
 
 func (s stubRT) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Body != nil {
-		io.Copy(io.Discard, req.Body)
-		req.Body.Close()
+		_, _ = io.Copy(io.Discard, req.Body)
+		_ = req.Body.Close()
 	}
 	return &http.Response{
 		StatusCode: 200,
@@ -89,10 +89,10 @@ func TestH2CaptureParsesGRPCBothWays(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RoundTrip: %v", err)
 	}
-	// ReverseProxy would read the body; emulate that so response parsing + the
-	// trailer onEOF hook fire.
-	io.Copy(io.Discard, resp.Body)
-	resp.Body.Close()
+	// ReverseProxy would read the body. Emulate that so response parsing and
+	// the trailer onEOF hook run.
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
 
 	flows := store.List()
 	if len(flows) != 1 {
@@ -208,7 +208,7 @@ type recordRT struct {
 func (r *recordRT) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Body != nil {
 		r.gotBody, _ = io.ReadAll(req.Body)
-		req.Body.Close()
+		_ = req.Body.Close()
 	}
 	return &http.Response{
 		StatusCode: 200,
@@ -219,7 +219,7 @@ func (r *recordRT) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // TestH2RequestBodyEdit proves that when an h2 flow is intercepted, the edited
-// body — not the original — reaches the upstream.
+// body (not the original) reaches the upstream.
 func TestH2RequestBodyEdit(t *testing.T) {
 	store := capture.NewStore()
 	engine := intercept.NewEngine()
@@ -239,8 +239,8 @@ func TestH2RequestBodyEdit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RoundTrip: %v", err)
 	}
-	io.Copy(io.Discard, resp.Body)
-	resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
 
 	if string(base.gotBody) != "EDITED" {
 		t.Errorf("upstream received %q, want edited %q", base.gotBody, "EDITED")
@@ -272,7 +272,7 @@ func TestH2CaptureRetainsNonInterceptedRequestBody(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RoundTrip: %v", err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 
 	flows := store.List()
 	if len(flows) != 1 {
@@ -317,8 +317,8 @@ func TestH2GRPCStreamTamper(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RoundTrip: %v", err)
 	}
-	io.Copy(io.Discard, resp.Body)
-	resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
 
 	// Decode the frames the upstream actually received.
 	var got []string

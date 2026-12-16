@@ -1,9 +1,9 @@
 // Package ownerfile writes capture data to owner-only files.
 //
 // Owner-only permissions and atomic replacement are POSIX guarantees. Windows
-// does not implement POSIX mode bits, and os.Rename replacement semantics are
-// platform-dependent; callers that need equivalent guarantees there must use
-// Windows ACLs and a Windows-specific replacement operation.
+// does not support POSIX mode bits, and replacement semantics for renaming
+// files are platform-dependent. Callers that need equivalent guarantees there
+// must use Windows ACLs and a Windows-specific replacement operation.
 package ownerfile
 
 import (
