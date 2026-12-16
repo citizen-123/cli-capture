@@ -218,7 +218,7 @@ func TestListenHoldsThePortOnBothLoopbackFamilies(t *testing.T) {
 }
 
 func TestListenRejectsNonLoopbackAddress(t *testing.T) {
-	for _, addr := range []string{"0.0.0.0:0", "[::]:0", "192.0.2.10:0", "localhost:0"} {
+	for _, addr := range []string{"0.0.0.0:0", "[::]:0", "192.0.2.10:0", "localhost:0", "127.0.0.2:0"} {
 		if err := ValidateListenAddress(addr); err == nil {
 			t.Errorf("ValidateListenAddress(%q) accepted a non-loopback listener", addr)
 		}

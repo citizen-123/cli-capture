@@ -17,8 +17,8 @@ type Listener struct {
 	lns []net.Listener // the requested address first, then the other family
 }
 
-// ValidateListenAddress rejects transparent listeners that are not bound
-// directly to a numeric loopback address. The listener is fed by local
+// ValidateListenAddress rejects transparent listeners not bound directly to
+// 127.0.0.1 or ::1. The listener is fed by local
 // netfilter REDIRECT rules; resolving a hostname before binding would permit
 // its answer to change after validation.
 func ValidateListenAddress(addr string) error {
@@ -26,9 +26,11 @@ func ValidateListenAddress(addr string) error {
 	if err != nil {
 		return fmt.Errorf("transparent listener address %q must be host:port: %w", addr, err)
 	}
+	// REDIRECT sends local traffic to 127.0.0.1 or ::1 only, never to another
+	// loopback alias, so a listener elsewhere would leave that port free.
 	ip := net.ParseIP(host)
-	if ip == nil || !ip.IsLoopback() {
-		return fmt.Errorf("transparent listener address %q must use a numeric loopback IP", addr)
+	if ip == nil || (!ip.Equal(net.IPv4(127, 0, 0, 1)) && !ip.Equal(net.IPv6loopback)) {
+		return fmt.Errorf("transparent listener address %q must be 127.0.0.1 or [::1]", addr)
 	}
 	return nil
 }

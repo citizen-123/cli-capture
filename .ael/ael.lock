@@ -82,7 +82,7 @@
         "internal::transparent::transparent_test::TestListenRejectsNonLoopbackAddress": {
           "file": "internal/transparent/transparent_test.go",
           "signature_hash": "dbadac2464c459e6b4882e9046d0c238bfc50af8b5e929c37841182f7327ee9a",
-          "body_hash": "63b8da6522697521719f21b892b7499248f48fd5dc540ccceec19b5eb9e6e5ec"
+          "body_hash": "48f2149c8b3d84dc50adf6ccf58906f857124702b4c21aac0f84bc6ab2dca54b"
         }
       }
     },

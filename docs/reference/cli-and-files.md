@@ -26,7 +26,7 @@ Arguments after `--` specify the target executable and its arguments. When omitt
 | `-no-mitm <specs>` | none | Comma-separated specs tunneled blind without TLS decryption. Still logged as flows. |
 | `-load <file>` | none | Preloads a saved JSON capture session into the traffic list at startup. |
 | `-leader <key>` | `ctrl+space` | Prefix key for global commands (`ctrl+space`, or `ctrl+a` through `ctrl+z` excluding `ctrl+i` and `ctrl+m`). Overrides `keys.leader` in the configuration. |
-| `-transparent <addr>` | disabled | Starts a Linux transparent-redirect listener on `<addr>`, which must be a numeric loopback IP (requires root and nftables or iptables). It also binds the same port on the other loopback family, because the redirect covers IPv4 and IPv6, and it fails if another process holds that port. |
+| `-transparent <addr>` | disabled | Starts a Linux transparent-redirect listener on `<addr>`, which must be `127.0.0.1` or `[::1]` with a port (requires root and nftables or iptables). It also binds the same port on the other loopback family, because the redirect covers IPv4 and IPv6, and it fails if another process holds that port. |
 | `-transparent-uid <uid>` | `-1` | Non-root UID assigned to the target process and matched by transparent redirect rules when `-transparent-apply` is set. |
 | `-transparent-apply` | `false` | Installs and removes kernel redirect rules automatically (requires root and rejects UID `0`). Without this flag, redirect commands are logged only. |
 | `-version` | `false` | Prints version metadata and exits. |
@@ -65,7 +65,7 @@ All runtime artifacts reside under `-dir` (`~/.cli-capture` by default).
 
 ## Constraints
 
-- `-listen` and `-transparent` reject any address that is not a numeric loopback IP. Hostnames such as `localhost` are rejected too.
+- `-listen` rejects any address that is not a numeric loopback IP. `-transparent` accepts only `127.0.0.1` or `[::1]`, because the kernel redirects local traffic to those two addresses only. Hostnames such as `localhost` are rejected too.
 - `-transparent-uid` must not be `0` when `-transparent-apply` is enabled.
 - With `-transparent-apply`, the data directory must be root-owned and private. The target cannot read it, so `cli-capture` writes public copies of `ca.pem` and `ca-bundle.pem` to a new `/tmp/cli-capture-ca-*` directory (mode 0755, files 0644). The CA variables point there, and the directory is removed on exit.
 - Specifying `-scope`, `-exclude`, `-mitm`, or `-no-mitm` multiple times retains only the final value.
