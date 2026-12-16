@@ -284,7 +284,7 @@ func (c *h2Capture) RoundTrip(req *http.Request) (*http.Response, error) {
 		Direction: capture.ServerToClient,
 		Timestamp: time.Now(),
 		Summary:   fmt.Sprintf("HTTP/2 %d", resp.StatusCode),
-		Headers:   resp.Header,
+		Headers:   resp.Header.Clone(), // the reverse proxy edits the original later
 		Meta:      map[string]string{"status": resp.Status},
 	}
 	flow.Mutate(func() {
