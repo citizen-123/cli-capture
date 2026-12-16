@@ -187,16 +187,26 @@ func run() error {
 		return fmt.Errorf("ca: %v", err)
 	}
 	caFile := filepath.Join(stateDir, "ca.pem")
-	var caDescriptor *os.File
+	bundleFile := filepath.Join(stateDir, "ca-bundle.pem")
+	bundle := runner.TrustBundle(authority.CertPEM(), os.Environ())
+	var caDescriptors []*os.File
 	if secureState != nil {
-		caDescriptor, err = secureState.OpenFile("ca.pem", os.O_RDONLY, 0)
-		if err != nil {
-			return fmt.Errorf("open CA for target: %w", err)
+		if err := secureState.WriteFile("ca-bundle.pem", bundle, 0o644); err != nil {
+			return fmt.Errorf("write CA bundle: %w", err)
 		}
-		defer func() { _ = caDescriptor.Close() }()
-		// ExtraFiles start at descriptor 3. The target retains only this public
-		// certificate descriptor, not access to root's state directory or key.
-		caFile = "/proc/self/fd/3"
+		for _, name := range []string{"ca.pem", "ca-bundle.pem"} {
+			f, err := secureState.OpenFile(name, os.O_RDONLY, 0)
+			if err != nil {
+				return fmt.Errorf("open %s for target: %w", name, err)
+			}
+			defer func() { _ = f.Close() }()
+			caDescriptors = append(caDescriptors, f)
+		}
+		// ExtraFiles start at descriptor 3. The target retains only these public
+		// certificate descriptors, not access to root's state directory or key.
+		caFile, bundleFile = "/proc/self/fd/3", "/proc/self/fd/4"
+	} else if err := ownerfile.Write(bundleFile, bundle); err != nil {
+		return fmt.Errorf("write CA bundle: %w", err)
 	}
 
 	store := capture.NewStore()
@@ -292,12 +302,8 @@ func run() error {
 			// Log the resolved argv. With a bare launch or -shell it is derived
 			// rather than typed, and logging it records what actually ran.
 			log.Printf("target: %s", strings.Join(argv, " "))
-			env := runner.ProxyEnvForCredentials(os.Environ(), px.Addr(), caFile, targetCredentials)
-			var inherited []*os.File
-			if caDescriptor != nil {
-				inherited = append(inherited, caDescriptor)
-			}
-			target, err = runner.Start(argv, env, targetCredentials, inherited...)
+			env := runner.ProxyEnvForCredentials(os.Environ(), px.Addr(), caFile, bundleFile, targetCredentials)
+			target, err = runner.Start(argv, env, targetCredentials, caDescriptors...)
 			if err == nil {
 				return nil
 			}

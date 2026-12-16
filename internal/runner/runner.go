@@ -4,6 +4,7 @@
 package runner
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -30,10 +31,11 @@ type Target struct {
 
 // ProxyEnv augments base (typically the current process environment) with the
 // variables that make well-behaved HTTP(S) clients route through proxyAddr and
-// trust the MITM CA at caFile. The long tail of CA vars covers the common
-// runtimes (curl, Python requests, Node, git) whose trust stores are configured
-// differently.
-func ProxyEnv(base []string, proxyAddr, caFile string) []string {
+// trust the MITM CA. Curl, Python requests and git replace their trust store
+// with the configured file. Those variables point at bundleFile: the CA plus
+// the system roots from TrustBundle. Node adds its extra-certificates file to
+// its own roots, and that variable points at caFile alone.
+func ProxyEnv(base []string, proxyAddr, caFile, bundleFile string) []string {
 	proxyURL := "http://" + proxyAddr
 	inject := map[string]string{
 		"HTTP_PROXY":          proxyURL,
@@ -44,12 +46,12 @@ func ProxyEnv(base []string, proxyAddr, caFile string) []string {
 		"all_proxy":           proxyURL,
 		"NO_PROXY":            "", // clear so nothing opts out silently
 		"no_proxy":            "",
-		"SSL_CERT_FILE":       caFile, // OpenSSL / curl
-		"CURL_CA_BUNDLE":      caFile,
-		"REQUESTS_CA_BUNDLE":  caFile, // Python requests
-		"NODE_EXTRA_CA_CERTS": caFile, // Node.js
-		"GIT_SSL_CAINFO":      caFile, // git
-		"CLI_CAPTURE_ACTIVE":  "1",    // marker so a target can detect capture
+		"SSL_CERT_FILE":       bundleFile, // OpenSSL / curl
+		"CURL_CA_BUNDLE":      bundleFile,
+		"REQUESTS_CA_BUNDLE":  bundleFile, // Python requests
+		"NODE_EXTRA_CA_CERTS": caFile,     // Node.js
+		"GIT_SSL_CAINFO":      bundleFile, // git
+		"CLI_CAPTURE_ACTIVE":  "1",        // marker so a target can detect capture
 	}
 	out := make([]string, 0, len(base)+len(inject))
 	// Keep every base var except the ones we are about to set ourselves.
@@ -68,11 +70,42 @@ func ProxyEnv(base []string, proxyAddr, caFile string) []string {
 // child running as another account receives only account identity, a known PATH,
 // and terminal/locale settings that preserve interactive behavior; it never
 // inherits the launching account's credentials or process-control variables.
-func ProxyEnvForCredentials(base []string, proxyAddr, caFile string, credentials *UserCredentials) []string {
+func ProxyEnvForCredentials(base []string, proxyAddr, caFile, bundleFile string, credentials *UserCredentials) []string {
 	if credentials == nil || credentials.uid == uint32(os.Geteuid()) {
-		return ProxyEnv(base, proxyAddr, caFile)
+		return ProxyEnv(base, proxyAddr, caFile, bundleFile)
 	}
-	return ProxyEnv(targetAccountEnv(base, credentials), proxyAddr, caFile)
+	return ProxyEnv(targetAccountEnv(base, credentials), proxyAddr, caFile, bundleFile)
+}
+
+// systemRootFiles are the CA bundle locations crypto/x509 reads on Linux, plus
+// the macOS bundle that OpenSSL and curl use.
+var systemRootFiles = []string{
+	"/etc/ssl/certs/ca-certificates.crt",                // Debian, Ubuntu, Arch
+	"/etc/pki/tls/certs/ca-bundle.crt",                  // Fedora, RHEL
+	"/etc/ssl/ca-bundle.pem",                            // openSUSE
+	"/etc/pki/tls/cacert.pem",                           // OpenELEC
+	"/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", // CentOS, RHEL 7
+	"/etc/ssl/cert.pem",                                 // Alpine, macOS
+}
+
+// TrustBundle returns caPEM followed by the roots the child would otherwise
+// trust: the OpenSSL certificate file named in env, else the first system
+// bundle found.
+// Without the system roots, hosts excluded from MITM fail verification. The CA
+// alone is returned when no bundle is readable.
+func TrustBundle(caPEM []byte, env []string) []byte {
+	candidates := systemRootFiles
+	if f, ok := environmentValue(env, "SSL_CERT_FILE"); ok && f != "" {
+		candidates = []string{f}
+	}
+	for _, path := range candidates {
+		roots, err := os.ReadFile(path)
+		if err == nil && len(roots) > 0 {
+			bundle := append(bytes.Clone(caPEM), '\n')
+			return append(bundle, roots...)
+		}
+	}
+	return caPEM
 }
 
 const targetPath = "/usr/local/bin:/usr/bin:/bin"
