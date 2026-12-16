@@ -331,6 +331,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ptyMsg:
 		return m, waitPty(m.feeds.Pty) // just re-render; screen already updated
 
+	case injectDoneMsg:
+		if msg.err == nil {
+			m.status = "injected " + msg.dir.String() + " frame"
+			return m, nil
+		}
+		m.status = "inject failed: " + msg.err.Error()
+		if !m.editing {
+			m.editing, m.injecting = true, true
+			m.injectID, m.injectDir = msg.id, msg.dir
+			m.ta.SetValue(msg.draft)
+			m.ta.Focus()
+		}
+		return m, nil
+
 	case eventMsg:
 		selected := m.selectedFlow()
 		m.flows = m.store.List()
@@ -686,17 +700,25 @@ func (m *Model) enterInject(dir capture.Direction) {
 	m.status = "Inject " + dir.String()
 }
 
-// doInject retains the draft until the live writer accepts the complete frame.
-func (m *Model) doInject() error {
+// injectDoneMsg reports a finished injection. On failure it includes the draft
+// back to the editor.
+type injectDoneMsg struct {
+	id, draft string
+	dir       capture.Direction
+	err       error
+}
+
+// doInject writes the frame off the UI goroutine. Inject waits for the peer's
+// write lock, which a relayed frame of any size can hold for a long time.
+func (m *Model) doInject() (tea.Cmd, error) {
 	inj, ok := m.engine.Session(m.injectID)
 	if !ok {
-		return fmt.Errorf("inject: session closed")
+		return nil, fmt.Errorf("inject: session closed")
 	}
-	if err := inj.Inject(m.injectDir, protocol.WSText, []byte(m.ta.Value())); err != nil {
-		return fmt.Errorf("inject failed: %w", err)
-	}
-	m.status = "injected " + m.injectDir.String() + " frame"
-	return nil
+	id, dir, draft := m.injectID, m.injectDir, m.ta.Value()
+	return func() tea.Msg {
+		return injectDoneMsg{id: id, draft: draft, dir: dir, err: inj.Inject(dir, protocol.WSText, []byte(draft))}
+	}, nil
 }
 
 // leaderCommand interprets the key pressed after the leader. Pressing the leader
@@ -775,14 +797,16 @@ func (m Model) onEditKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case ActEditorSend:
 		if m.injecting {
-			if err := m.doInject(); err != nil {
+			cmd, err := m.doInject()
+			if err != nil {
 				m.status = err.Error()
 				return m, nil
 			}
+			m.status = "injecting " + m.injectDir.String() + " frame…"
 			m.editing = false
 			m.injecting = false
 			m.ta.Blur()
-			return m, nil
+			return m, cmd
 		}
 		if m.paused != nil {
 			body, err := m.editBuffer.Bytes(m.ta.Value())

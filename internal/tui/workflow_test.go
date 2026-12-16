@@ -3,6 +3,7 @@ package tui
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -369,6 +370,18 @@ func TestClosedInjectionRetainsEditableDraft(t *testing.T) {
 	m = pauseKey(t, m, key("X"))
 	if !strings.Contains(m.ta.Value(), "X") {
 		t.Fatal("failed injection draft no longer accepts edits")
+	}
+}
+
+func TestFailedInjectionReopensItsDraft(t *testing.T) {
+	m := workflowModel(t)
+	next, _ := m.Update(injectDoneMsg{id: "s", draft: "keep me", dir: capture.ClientToServer, err: errors.New("peer gone")})
+	m = next.(Model)
+	if !m.editing || !m.injecting || m.ta.Value() != "keep me" || m.injectID != "s" {
+		t.Fatal("failed injection did not return its draft to the editor")
+	}
+	if !strings.Contains(m.status, "peer gone") {
+		t.Fatalf("failure not reported: %s", m.status)
 	}
 }
 
