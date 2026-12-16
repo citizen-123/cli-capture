@@ -48,6 +48,7 @@ ael.Component("proxy") {
         ael.Use(ref.component("capture")) { purpose = "Creates flows, mutates them in place and calls Store.Touch." }
         ael.Use(ref.component("scope")) { purpose = "Evaluates the MITM host policy." }
     ]
+    preserves = [ref.invariant("listeners_loopback_only")]
 }
 
 ael.Component("ca") {
@@ -60,6 +61,7 @@ ael.Component("transparent") {
     parent = ref.component("transport")
     title = "Transparent redirect"
     statement = "Linux nftables/iptables redirect rules for one target uid and SO_ORIGINAL_DST recovery for programs that ignore proxy variables."
+    preserves = [ref.invariant("listeners_loopback_only")]
 }
 
 # --- Parsing and the flow model ---
@@ -87,7 +89,7 @@ ael.Component("capture") {
         ael.Forbid(ref.component("tui")) { reason = "The Store emits events the TUI translates into tea.Msg so the Elm update loop stays the only UI writer (store.go, architecture.md)." }
         ael.Forbid(ref.component("transport")) { reason = "capture is the shared model that transport, parsers and UI all depend on; depending back on transport would create a cycle." }
     ]
-    preserves = [ref.invariant("store_publish_never_blocks")]
+    preserves = [ref.invariant("store_publish_never_blocks"), ref.invariant("capture_retention_bounded")]
 }
 
 ael.Component("intercept") {
@@ -305,7 +307,7 @@ ael.Operation(ref.component("cli"), "execute_capture") {
         ref.component("runner").operation("start_target")
     ]
     post = [
-        "Redirect rules installed by apply_redirect are flushed on every exit path, including target-not-found, UI error and SIGINT/SIGTERM.",
+        "Redirect rules installed by apply_redirect are flushed on every exit path, including target-not-found, UI error, SIGINT, SIGTERM, SIGHUP, SIGQUIT and a panic in a connection handler.",
         "Each teardown step runs exactly once.",
     ]
     preserves = [ref.invariant("redirect_rules_torn_down")]
@@ -327,9 +329,9 @@ ael.Operation(ref.component("transparent"), "apply_redirect") {
 
 ael.Operation(ref.component("runner"), "start_target") {
     title = "Start target"
-    statement = "Starts argv under a PTY with ProxyEnv-injected variables, optionally with resolved uid/gid/groups credentials applied to the child only."
+    statement = "Starts argv under a PTY with ProxyEnv-injected variables, optionally with resolved uid/gid/groups credentials applied to the child only and with CA descriptors inherited from fd 3."
     effects = ["io"]
-    pre = ["env was built by ProxyEnv so HTTP(S)_PROXY, ALL_PROXY and CA trust variables point at this run's proxy and CA."]
+    pre = ["env was built by ProxyEnv so HTTP(S)_PROXY and ALL_PROXY point at this run's proxy, trust-store-replacing CA variables point at the TrustBundle (CA plus system roots) and NODE_EXTRA_CA_CERTS at the CA alone."]
     post = ["Credentials are set on the child exec.Cmd only; the proxy process identity never changes."]
     errors = {ErrTargetNotFound = "argv[0] not on PATH; caller must still run teardown."}
     preserves = [ref.invariant("credentials_scoped_to_child")]
@@ -440,7 +442,20 @@ ael.Invariant("store_publish_never_blocks") {
     title = "Store publish never blocks traffic"
     statement = "Store event fan-out is non-blocking; a wedged subscriber loses incremental events instead of stalling proxy goroutines."
     scope = [ref.component("capture")]
-    description = "Test gap: no test exercises a full subscriber channel."
+}
+
+ael.Invariant("listeners_loopback_only") {
+    category = "security"
+    title = "Listeners bind loopback only"
+    statement = "The proxy and transparent listeners refuse non-loopback addresses, so captured traffic and the MITM CA are not exposed to the network."
+    scope = [ref.component("proxy"), ref.component("transparent"), ref.component("cli")]
+}
+
+ael.Invariant("capture_retention_bounded") {
+    category = "liveness"
+    title = "Capture retention is bounded"
+    statement = "The store caps retained flows, per-flow bodies, headers, metadata and streamed message bytes, evicting the oldest flows, so a long capture cannot exhaust memory."
+    scope = [ref.component("capture")]
 }
 
 ael.Invariant("redirect_rules_torn_down") {
@@ -470,7 +485,7 @@ ael.Assumption("ca_key_private") {
 
 ael.Decision("child_scoped_local_ca") {
     title = "Child-scoped local CA"
-    statement = "Trust the local MITM CA only through variables injected into the child (SSL_CERT_FILE, CURL_CA_BUNDLE, REQUESTS_CA_BUNDLE, NODE_EXTRA_CA_CERTS, GIT_SSL_CAINFO)."
+    statement = "Trust the local MITM CA only through variables injected into the child (SSL_CERT_FILE, CURL_CA_BUNDLE, REQUESTS_CA_BUNDLE, NODE_EXTRA_CA_CERTS, GIT_SSL_CAINFO). Variables that replace a client's trust store name ca-bundle.pem, the CA plus the roots the child would otherwise trust, so -no-mitm passthrough hosts still verify."
     rationale = "Nothing in the host's global trust store changes; pinned or OS-store-only clients are an accepted limit, mitigated by -no-mitm passthrough (architecture.md)."
     governs = [ref.component("ca"), ref.component("runner")]
     assumes = [ref.assumption("ca_key_private")]
@@ -540,7 +555,8 @@ impl.Bind(ref.component("transparent").operation("apply_redirect")) {
     code = [impl.symbol("ApplyRedirect", file="internal/transparent/apply_linux.go")]
 }
 impl.Bind(ref.component("runner").operation("start_target")) {
-    code = [impl.symbol("ProxyEnv"), impl.symbol("StartWithCredentials"), impl.symbol("command", file="internal/runner/runner.go")]
+    code = [impl.symbol("ProxyEnv"), impl.symbol("TrustBundle"), impl.symbol("Start", file="internal/runner/runner.go"), impl.symbol("command", file="internal/runner/runner.go")]
+    verified_by = [impl.symbol("TestProxyEnvSplitsReplacingAndExtendingTrust"), impl.symbol("TestTrustBundleKeepsTheUsersRoots")]
 }
 impl.Bind(ref.component("ca").operation("load_or_create")) { code = [impl.symbol("LoadOrCreate")] }
 impl.Bind(ref.component("ca").operation("leaf_for")) {
@@ -584,6 +600,8 @@ impl.Bind(ref.invariant("redirect_rules_torn_down")) {
         impl.symbol("TestExecuteCaptureTargetNotFoundTearsDownRedirect")
         impl.symbol("TestExecuteCaptureProgramOutcomesCleanExactlyOnceInOrder")
         impl.symbol("TestExecuteCaptureSignalQuitsThenCleansExactlyOnce")
+        impl.symbol("TestApplyTransparentRedirectCatchesHangupAndQuit")
+        impl.symbol("TestRecoverConnectionContainsHandlerPanic")
     ]
 }
 impl.Bind(ref.invariant("credentials_scoped_to_child")) {
@@ -591,6 +609,24 @@ impl.Bind(ref.invariant("credentials_scoped_to_child")) {
         impl.symbol("TestTransparentTargetCredentialsRejectsProxyUID")
         impl.symbol("TestTransparentTargetCredentialsRequiresUIDForApply")
         impl.symbol("TestConfigureUserCredentialsChangesOnlyChildCommand")
+    ]
+}
+impl.Bind(ref.invariant("store_publish_never_blocks")) {
+    verified_by = [impl.symbol("TestStoreSubscriberCoalescesLatestMetadataEvent")]
+}
+impl.Bind(ref.invariant("listeners_loopback_only")) {
+    verified_by = [
+        impl.symbol("TestListenRejectsNonLoopbackAddress", file="internal/proxy/proxy_boundary_test.go")
+        impl.symbol("TestListenRejectsNonLoopbackAddress", file="internal/transparent/transparent_test.go")
+        impl.symbol("TestValidateListenerAddressesRejectsExternalTransparentBind")
+    ]
+}
+impl.Bind(ref.invariant("capture_retention_bounded")) {
+    verified_by = [
+        impl.symbol("TestStoreBoundsDirectFlowData")
+        impl.symbol("TestStoreEvictsOldestFlowsAtRetentionLimit")
+        impl.symbol("TestFlowAggregateRetentionCapsStreamingBytes")
+        impl.symbol("TestStoreAggregateRetentionEvictsOldFlows")
     ]
 }
 impl.Bind(ref.decision("shell_command_name_unquoted")) { verified_by = [impl.symbol("TestShellCommand")] }
