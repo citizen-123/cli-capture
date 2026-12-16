@@ -157,7 +157,7 @@ func warnStaleNamespaces(be Backend) {
 		return
 	}
 	for _, name := range staleNamespaces(string(out)) {
-		log.Printf("transparent: firewall rules %s exist from another cli-capture run; if none is running, remove them (see the transparent capture guide)", name)
+		log.Printf("transparent: firewall rules %s exist from another cli-capture run; if none is running, remove them (see docs/how-to/capture-shell-and-aliases.md)", name)
 	}
 }
 
