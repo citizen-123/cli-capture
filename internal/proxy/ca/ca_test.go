@@ -115,7 +115,6 @@ func TestLeafForRejectsInvalidHosts(t *testing.T) {
 		"api..example.com",
 		"-api.example.com",
 		"api-.example.com",
-		"api_example.com",
 		"api/example.com",
 		strings.Repeat("a", 254),
 	}
@@ -129,6 +128,25 @@ func TestLeafForRejectsInvalidHosts(t *testing.T) {
 	authority.mu.Unlock()
 	if size != 0 {
 		t.Errorf("invalid hosts populated cache: size = %d, want 0", size)
+	}
+}
+
+func TestLeafForAcceptsUnderscoreHosts(t *testing.T) {
+	// The Go verifier accepts `_`, which internal names often contain.
+	authority, err := LoadOrCreate(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := authority.LeafFor("my_service.corp.example")
+	if err != nil {
+		t.Fatalf("LeafFor: %v", err)
+	}
+	cert, err := x509.ParseCertificate(leaf.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cert.VerifyHostname("my_service.corp.example"); err != nil {
+		t.Fatalf("leaf does not verify for its host: %v", err)
 	}
 }
 

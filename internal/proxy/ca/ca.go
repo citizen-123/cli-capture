@@ -288,7 +288,7 @@ func validateHost(host string) error {
 		for i := range len(label) {
 			char := label[i]
 			if (char < 'a' || char > 'z') && (char < 'A' || char > 'Z') &&
-				(char < '0' || char > '9') && char != '-' {
+				(char < '0' || char > '9') && char != '-' && char != '_' {
 				return errInvalidHost
 			}
 		}
