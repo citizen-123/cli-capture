@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "conventional-branch": {
+      "commit": "e02116814426d0f3bc2d0986f86029ed657fa9ce",
+      "computedHash": "9d5c00d8472dfb9eb3a597ab63bdd244ed31496ee46257eee1d25f780b7fb061",
+      "skillPath": "skills/conventional-branch/SKILL.md",
+      "source": "conventional-branch/conventional-branch",
+      "sourceType": "github"
+    },
+    "conventional-commit": {
+      "commit": "ecb02268b515947916b88e818aa253de7cab48e0",
+      "computedHash": "03c0c972e8d881f8d369f3bd4205761109feba7b770523c50bcba6f3c83e685f",
+      "skillPath": "skills/conventional-commit/SKILL.md",
+      "source": "github/awesome-copilot",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

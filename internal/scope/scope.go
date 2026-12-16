@@ -1,20 +1,20 @@
 // Package scope is a small, self-contained matching engine used to answer
-// yes/no scoping questions about traffic — "should this flow be intercepted?"
-// and "should this TLS host be MITM'd?" — from the same rules.
+// yes/no scoping questions about traffic, such as whether to intercept a flow
+// or decrypt a TLS host, from the same rules.
 //
 // The model is deliberately orthogonal so every posture is expressible as data:
 //
-//	Condition — one field (host/path/method/…) matched by one strategy
+//	Condition, one field (host/path/method/…) matched by one strategy
 //	            (substring/glob/regex/exact), optionally negated.
-//	Rule      — an AND of Conditions plus an action (Include or Exclude).
-//	Set       — an ordered list of Rules plus a Default action.
+//	Rule, an AND of Conditions plus an action (Include or Exclude).
+//	Set, an ordered list of Rules plus a Default action.
 //
 //	allowlist  → Set{Default: Exclude, Rules: [Include …]}
 //	denylist   → Set{Default: Include, Rules: [Exclude …]}
 //	Burp-style → Set{Default: Exclude, Rules: [Exclude …, Include …]} (ordered)
 //
 // It imports nothing from the rest of the app: callers translate their own type
-// (a capture.Flow, a CONNECT host) into a neutral Target.
+// (a captured flow, a CONNECT host) into a neutral Target.
 package scope
 
 import (
@@ -87,7 +87,7 @@ type Condition struct {
 	re *regexp.Regexp // compiled for Glob/Regex
 }
 
-// Compile prepares Glob/Regex conditions. Substr/Exact need no compilation.
+// Compile prepares Glob/Regex conditions. Substr/Exact don't need compilation.
 func (c *Condition) Compile() error {
 	switch c.Strategy {
 	case Regex:
@@ -154,7 +154,7 @@ func (a Action) String() string {
 }
 
 // Rule is an AND of Conditions with an action. A Rule with no Conditions is a
-// catch-all that matches every Target — useful as an explicit default rule.
+// catch-all that matches every Target, useful as an explicit default rule.
 type Rule struct {
 	Name       string
 	Action     Action
@@ -201,7 +201,7 @@ func (s *Set) Eval(t Target) Action {
 // InScope is Eval(t) == Include.
 func (s *Set) InScope(t Target) bool { return s.Eval(t) == Include }
 
-// Compile prepares every rule's conditions; call once after building a Set.
+// Compile prepares every rule's conditions. Call it once after building a Set.
 func (s *Set) Compile() error {
 	for _, r := range s.Rules {
 		for i := range r.Conditions {
@@ -214,8 +214,8 @@ func (s *Set) Compile() error {
 }
 
 // globToRegexp converts shell-style globs to an anchored RE2 pattern. Unlike
-// filepath.Match, '*' also spans '/', which is what users expect for hosts and
-// path prefixes here.
+// Go's path-matching helper, '*' also spans '/', which is what users expect for
+// hosts and path prefixes here.
 func globToRegexp(g string) string {
 	var b strings.Builder
 	b.WriteString("^")

@@ -9,7 +9,7 @@ import (
 
 // NFTRedirect returns the nftables commands (each an argv without the leading
 // "nft") that redirect uid's TCP 80/443 traffic to proxyPort. A dedicated
-// cli_capture table keeps teardown scoped. Requires CAP_NET_ADMIN.
+// cli_capture table keeps teardown scoped. Requires network-admin privileges.
 func NFTRedirect(proxyPort, uid int) [][]string {
 	return [][]string{
 		{"add", "table", "ip", "cli_capture"},
@@ -52,8 +52,8 @@ type Backend struct {
 	Flush    func() [][]string
 }
 
-// DetectBackend prefers nftables, falls back to iptables, and errors if neither
-// is on PATH.
+// DetectBackend selects nftables when available and falls back to iptables.
+// It returns an error if neither binary is on PATH.
 func DetectBackend() (Backend, error) {
 	if _, err := exec.LookPath("nft"); err == nil {
 		return Backend{Bin: "nft", Redirect: NFTRedirect, Flush: NFTFlush}, nil

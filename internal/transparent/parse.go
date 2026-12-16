@@ -1,12 +1,12 @@
-// Package transparent implements transparent (redirect-based) capture for
-// targets that ignore proxy environment variables. On Linux, a netfilter
-// REDIRECT rule sends the target's TCP traffic to a local listener; the kernel
-// preserves the pre-redirect destination, which we read via SO_ORIGINAL_DST and
-// feed into the same MITM pipeline as the CONNECT proxy.
+// Package transparent provides redirect-based capture for targets that ignore
+// proxy environment variables. On Linux, a netfilter REDIRECT rule sends the
+// target's TCP traffic to a local listener. The kernel preserves the
+// pre-redirect destination, which we read via SO_ORIGINAL_DST and pass to the
+// same MITM pipeline as the CONNECT proxy.
 //
-// This requires CAP_NET_ADMIN (root) to install the redirect rule, so the
-// privileged path cannot run in an unprivileged sandbox — the parsing and rule
-// generation here are unit-tested independently of it.
+// Installing the redirect rule requires root with network-admin privileges, so
+// the privileged path cannot run in an unprivileged sandbox. The parsing and
+// rule generation here are unit-tested independently of it.
 package transparent
 
 import (

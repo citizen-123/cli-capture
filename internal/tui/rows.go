@@ -11,7 +11,7 @@ import (
 )
 
 // sortMode orders the flow list. Off by default (insertion order); toggled for
-// analyzing attack results, where sorting by status or size surfaces the outlier.
+// analyzing attack results, where sorting by status or size highlights the outlier.
 type sortMode int
 
 const (
@@ -114,7 +114,7 @@ func humanSize(n int) string {
 }
 
 // rowTitle is the flow's title, plus the payload for attack results so a Sniper
-// run reads as "same request, varying payload, varying status/size".
+// run reads as "same request, varying payload, varying status/size."
 func rowTitle(f *capture.Flow) string {
 	t := f.Title()
 	if f.Request != nil {
@@ -125,10 +125,9 @@ func rowTitle(f *capture.Flow) string {
 	return t
 }
 
-// flagMark returns the one-cell marker for a row. The flag glyph is themeable
-// and may be emptied ("remove the marker") — falling back to a space keeps the
-// column, so flagged rows stay aligned with unflagged ones instead of shifting
-// left. A themed glyph is expected to be a single-width marker.
+// flagMark returns the one-cell marker for a row. When the themed flag glyph
+// is empty, falling back to a space preserves the column width so flagged and
+// unflagged rows stay aligned. A themed glyph should be single-width.
 func flagMark(flagged bool) string {
 	if !flagged || glyphFlag == "" {
 		return " "
@@ -136,8 +135,8 @@ func flagMark(flagged bool) string {
 	return glyphFlag
 }
 
-// renderFlowRow formats one traffic-list row: flag mark, colored status code,
-// title (+ payload), and response size.
+// renderFlowRow formats one traffic-list row with its flag mark, colored
+// status code, title (with any payload), and response size.
 func (m Model) renderFlowRow(f *capture.Flow, selected bool, w int) string {
 	mark := flagMark(f.Flagged)
 	code := fmt.Sprintf("%-4s", codeText(f))
@@ -146,7 +145,7 @@ func (m Model) renderFlowRow(f *capture.Flow, selected bool, w int) string {
 
 	if selected {
 		// Plain text under a reverse highlight: embedding SGR colors here would
-		// terminate the reverse at the first reset and break the highlight.
+		// end the reverse at the first reset and break the highlight.
 		plain := mark + " " + code + " " + title
 		if size != "" {
 			plain += "  " + size

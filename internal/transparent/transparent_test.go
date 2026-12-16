@@ -6,7 +6,7 @@ import (
 )
 
 func TestParseSockaddrIn(t *testing.T) {
-	// family 0x0002, port 443 (0x01BB big-endian), addr 10.1.2.3, then padding.
+	// AF_INET (2), port 443 (hex 01BB big-endian), addr 10.1.2.3, then padding.
 	b := []byte{0x02, 0x00, 0x01, 0xBB, 10, 1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0}
 	got, err := parseSockaddrIn(b)
 	if err != nil {

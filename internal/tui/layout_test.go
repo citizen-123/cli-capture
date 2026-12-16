@@ -13,7 +13,7 @@ import (
 // TestPaneBoxesExactlyFillTheWidth guards the layout bug that made mouse
 // hit-testing unreliable: the two pane boxes used to sum to m.width+2, because
 // each pane pays for two border columns and only one was budgeted. The terminal
-// wrapped every pane row, the layout slid down the screen, and clicks landed on
+// wrapped every pane row, the layout slid down the screen, and clicks hit
 // rows other than the ones drawn. Odd widths are included because that is where
 // an off-by-one split shows up.
 func TestPaneBoxesExactlyFillTheWidth(t *testing.T) {
@@ -62,7 +62,7 @@ func TestRenderedRowNeverExceedsTerminalWidth(t *testing.T) {
 
 // TestClickOnSelectedRowOpensDetail pins the two-step click: the first click on
 // a row selects it, and clicking the row that is already selected opens it.
-// bubbletea reports no click count, so this is how open-on-click works without
+// bubbletea does not report a click count, so this is how open-on-click works without
 // double-click timing.
 func TestClickOnSelectedRowOpensDetail(t *testing.T) {
 	newModel := func() Model {
@@ -113,8 +113,8 @@ func TestClickOnSelectedRowOpensDetail(t *testing.T) {
 	}
 }
 
-// TestClickFocusesThePaneItLandsIn covers the other half of the report: a click
-// must move keyboard focus, not just the mouse's notion of a target.
+// TestClickFocusesThePaneItLandsIn verifies that a click moves keyboard focus
+// to the clicked pane as well as targeting the mouse event.
 func TestClickFocusesThePaneItLandsIn(t *testing.T) {
 	m := Model{width: 100, height: 40, splitRatio: 0.5, fi: newFilter(), vp: viewport.New(0, 0), flows: newFlows(3)}
 	left, right := m.paneRects()

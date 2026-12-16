@@ -8,7 +8,7 @@ import (
 	"github.com/citizen-123/cli-capture/internal/ownerfile"
 )
 
-// Save writes flows to w as indented JSON — a capture session that can be
+// Save writes flows to w as indented JSON, a capture session that can be
 // reloaded later with Load.
 func Save(w io.Writer, flows []*Flow) error {
 	enc := json.NewEncoder(w)
@@ -40,6 +40,6 @@ func LoadFile(path string) ([]*Flow, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	return Load(f)
 }

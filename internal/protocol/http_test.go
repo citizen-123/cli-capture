@@ -186,10 +186,10 @@ func TestHTTP1HandleConnectionEndsUpgradeWhenUpstreamCloses(t *testing.T) {
 
 	clientConn, clientPeer := net.Pipe()
 	serverConn, serverPeer := net.Pipe()
-	defer clientConn.Close()
-	defer clientPeer.Close()
-	defer serverConn.Close()
-	defer serverPeer.Close()
+	defer func() { _ = clientConn.Close() }()
+	defer func() { _ = clientPeer.Close() }()
+	defer func() { _ = serverConn.Close() }()
+	defer func() { _ = serverPeer.Close() }()
 
 	deadline := time.Now().Add(2 * time.Second)
 	for _, conn := range []net.Conn{clientConn, clientPeer, serverConn, serverPeer} {

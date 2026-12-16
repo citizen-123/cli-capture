@@ -9,7 +9,7 @@ import (
 )
 
 // rawTCP is the always-matches fallback: it pumps bytes both ways and records
-// them as opaque Messages. It gives "all protocols" a floor — anything we can't
+// them as opaque Messages. It gives "all protocols" a floor, anything we can't
 // parse is still captured and forwarded, just without structure. Real parsers
 // (HTTP/2, gRPC, WebSocket) register ahead of it and win Detect.
 type rawTCP struct{}
@@ -47,8 +47,12 @@ func (rawTCP) Handle(f *capture.Flow, client, server *bufio.ReadWriter, tamper T
 					if out == nil {
 						out = msg.Body
 					}
-					server.Write(out)
-					server.Flush()
+					if _, werr := server.Write(out); werr != nil {
+						return
+					}
+					if werr := server.Flush(); werr != nil {
+						return
+					}
 				}
 				touch()
 			}
@@ -71,8 +75,12 @@ func (rawTCP) Handle(f *capture.Flow, client, server *bufio.ReadWriter, tamper T
 					Summary:   "← " + humanBytes(n),
 					Body:      append([]byte(nil), buf[:n]...),
 				})
-				client.Write(buf[:n])
-				client.Flush()
+				if _, werr := client.Write(buf[:n]); werr != nil {
+					return
+				}
+				if werr := client.Flush(); werr != nil {
+					return
+				}
 				touch()
 			}
 			if err != nil {

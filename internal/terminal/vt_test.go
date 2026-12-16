@@ -12,7 +12,7 @@ func stripANSI(s string) string {
 	for i := 0; i < len(s); i++ {
 		if s[i] == 0x1b {
 			j := i + 1
-			for j < len(s) && !((s[j] >= 'A' && s[j] <= 'Z') || (s[j] >= 'a' && s[j] <= 'z')) {
+			for j < len(s) && (s[j] < 'A' || s[j] > 'Z') && (s[j] < 'a' || s[j] > 'z') {
 				j++
 			}
 			i = j
@@ -23,10 +23,10 @@ func stripANSI(s string) string {
 	return b.String()
 }
 
-// TestVTAbsolutePositioning is the capability the line-oriented Screen this
-// package used to fall back on lacked: a target that jumps the cursor to an
-// absolute row/column and writes there — the way full-screen TUIs (claude,
-// vim) paint — must land in the right cell.
+// TestVTAbsolutePositioning checks cursor addressing that the older
+// line-oriented Screen couldn't handle. When a target jumps the cursor to an
+// absolute row/column and writes there, as full-screen TUIs (claude, vim) do,
+// the characters must appear in the right cell.
 func TestVTAbsolutePositioning(t *testing.T) {
 	vt := NewVT(20, 5, nil)
 	if _, err := vt.Write([]byte("\x1b[2J")); err != nil { // clear screen
@@ -47,7 +47,7 @@ func TestVTAbsolutePositioning(t *testing.T) {
 	}
 }
 
-// TestVTColorsSurvive checks that SGR color attributes reach the rendered pane.
+// TestVTColorsSurvive checks that SGR color attributes appear in the rendered pane.
 func TestVTColorsSurvive(t *testing.T) {
 	vt := NewVT(10, 2, nil)
 	if _, err := vt.Write([]byte("\x1b[31mRED")); err != nil {
@@ -81,10 +81,10 @@ func TestVTClearAndOverwrite(t *testing.T) {
 	}
 }
 
-// TestVTRenderClipsToRequestedSize pins the behaviour that survived the
-// vt10x → x/vt swap unchanged: Render resizes the emulator to width×height
-// and never returns more rows or columns than asked, even though the
-// emulator itself may be tracking a larger grid.
+// TestVTRenderClipsToRequestedSize pins the behavior kept unchanged across the
+// vt10x → x/vt swap: Render resizes the emulator to width×height and never
+// returns more rows or columns than asked, even though the emulator itself may
+// be tracking a larger grid.
 func TestVTRenderClipsToRequestedSize(t *testing.T) {
 	vt := NewVT(40, 10, nil)
 	if _, err := vt.Write([]byte("0123456789ABCDEF")); err != nil {

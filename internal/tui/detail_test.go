@@ -103,8 +103,8 @@ func TestPrettyJSONTruncatedOrMalformed(t *testing.T) {
 }
 
 func TestPrettyJSONExpandsEmbeddedJSONString(t *testing.T) {
-	// The tool-call-arguments shape: a string value that is itself a JSON
-	// object, escaped one level.
+	// Test the tool-call arguments format: a string value containing an escaped
+	// JSON object.
 	body := []byte(`{"input": "{\"command\":\"ls -la\",\"timeout\":30}"}`)
 	out, ok := prettyJSON(body, true)
 	if !ok {
@@ -115,7 +115,7 @@ func TestPrettyJSONExpandsEmbeddedJSONString(t *testing.T) {
 			t.Errorf("expanded output missing %q:\n%s", want, out)
 		}
 	}
-	// The literal escaped form must not remain — it should have been unwrapped.
+	// The literal escaped form must not remain, it should have been unwrapped.
 	if strings.Contains(out, `\"command\"`) {
 		t.Errorf("embedded JSON should be unwrapped, not left escaped:\n%s", out)
 	}
@@ -123,8 +123,8 @@ func TestPrettyJSONExpandsEmbeddedJSONString(t *testing.T) {
 
 func TestPrettyJSONExpandsDoublyNestedJSONString(t *testing.T) {
 	// A payload containing an embedded JSON string that itself contains
-	// another embedded JSON string (MCP-style nesting). Built via json.Marshal
-	// so the escaping is correct by construction rather than hand-typed.
+	// another embedded JSON string (MCP-style nesting). Built with JSON
+	// marshaling so the escaping is correct by construction rather than hand-typed.
 	leaf := []byte(`{"leaf":true}`)
 	leafStr, err := json.Marshal(string(leaf))
 	if err != nil {
@@ -169,7 +169,7 @@ func TestPrettyJSONExpandsEscapedNewlines(t *testing.T) {
 }
 
 func TestExpandStringRendersTerminalControlsVisibly(t *testing.T) {
-	// json.Unmarshal turns the JSON escapes below into live terminal control
+	// JSON decoding turns the JSON escapes below into live terminal control
 	// characters. Expanded text must preserve its line break, while rendering
 	// those controls as harmless visible escapes.
 	raw, err := json.Marshal("first line\nsecond \x1b[31mred\a\u009b1;2R")
@@ -258,8 +258,8 @@ func TestPrettyJSONExpandedEmbeddedJSONRendersC1InSingleLineValueVisibly(t *test
 }
 
 func TestPrettyJSONLeavesJSONShapedPrefixAlone(t *testing.T) {
-	// A string that merely starts with '{' but isn't valid JSON must stay a
-	// plain string — this is ordinary prose ("{not really json"), not a bug.
+	// A string starting with '{' that is not valid JSON must remain a plain
+	// string because ordinary prose like "{not really json" is common.
 	body := []byte(`{"note": "{not really json"}`)
 	out, ok := prettyJSON(body, true)
 	if !ok {
@@ -308,7 +308,7 @@ func TestBodyPreviewTruncates(t *testing.T) {
 }
 
 func TestPrettyJSONLargeBodyWithManyEmbeddedStrings(t *testing.T) {
-	// Confidence check that expansion over a large, deeply-populated body
+	// Confidence check that expansion over a large, deeply populated body
 	// (many sibling embedded-JSON strings, not deep nesting) completes and
 	// doesn't panic or corrupt content.
 	type item struct {

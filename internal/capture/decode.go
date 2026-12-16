@@ -59,16 +59,16 @@ func decodeOneContentEncoding(body []byte, encoding string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		defer r.Close()
+		defer func() { _ = r.Close() }()
 		return readDecoded(r)
 	case "deflate":
 		// "deflate" is ambiguous: accept both zlib-wrapped and raw streams.
 		if r, err := zlib.NewReader(bytes.NewReader(body)); err == nil {
-			defer r.Close()
+			defer func() { _ = r.Close() }()
 			return readDecoded(r)
 		}
 		r := flate.NewReader(bytes.NewReader(body))
-		defer r.Close()
+		defer func() { _ = r.Close() }()
 		return readDecoded(r)
 	case "br":
 		return readDecoded(brotli.NewReader(bytes.NewReader(body)))

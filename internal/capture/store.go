@@ -3,7 +3,7 @@ package capture
 import "sync"
 
 // Event describes a change to the Store. The TUI translates these into
-// tea.Msg values so the Elm-style update loop stays the single UI writer.
+// Bubble Tea messages so the Elm-style update loop remains the only UI writer.
 type Event struct {
 	Flow *Flow
 	Kind EventKind
@@ -16,7 +16,7 @@ const (
 	FlowUpdated
 )
 
-// Store is the thread-safe home for every captured Flow. The proxy writes;
+// Store is the thread-safe home for every captured Flow. The proxy writes while
 // the UI reads and subscribes. It intentionally keeps flows in insertion order
 // so the list pane is stable.
 type Store struct {

@@ -8,3 +8,9 @@
 
 # git worktrees used for per-task isolation (see worktree skill)
 /.worktrees/
+
+# Vale packages and grammars downloaded by `vale sync` (keep local vocabulary)
+/vale/styles/*
+!/vale/styles/config/
+/vale/styles/config/*
+!/vale/styles/config/vocabularies/

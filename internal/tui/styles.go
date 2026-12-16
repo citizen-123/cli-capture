@@ -6,9 +6,9 @@ import (
 	"github.com/citizen-123/cli-capture/internal/theme"
 )
 
-// Styles are package-level because every render helper in this package reaches
-// for them; ApplyTheme resolves them once at startup from the loaded theme.
-// They are not meant to change while the UI is running.
+// Styles are package-level because render helpers in this package read them.
+// ApplyTheme resolves them once at startup from the loaded theme, and they do
+// not change while the UI is running.
 var (
 	focused   lipgloss.TerminalColor
 	unfocused lipgloss.TerminalColor
@@ -68,9 +68,8 @@ func color(c string) lipgloss.TerminalColor {
 	return lipgloss.Color(c)
 }
 
-// fg builds a foreground style, leaving the color off entirely when the theme
-// doesn't set one — that's what makes NO_COLOR and the "none" theme render
-// clean rather than emitting default-colored escapes.
+// fg builds a foreground style. It omits the foreground color when the theme
+// leaves it unset so NO_COLOR and the "none" theme do not emit color escapes.
 func fg(c string) lipgloss.Style {
 	s := lipgloss.NewStyle()
 	if c != "" {
@@ -79,7 +78,7 @@ func fg(c string) lipgloss.Style {
 	return s
 }
 
-// ApplyTheme resolves every style from t. Call once, before the program starts.
+// ApplyTheme resolves the package styles from t. Call once, before the program starts.
 func ApplyTheme(t theme.Theme) {
 	focused, unfocused = color(t.Focused), color(t.Unfocused)
 

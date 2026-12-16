@@ -9,7 +9,7 @@ import (
 	"github.com/citizen-123/cli-capture/internal/theme"
 )
 
-// restoreDefaultTheme puts the package styles back after a test changes them —
+// restoreDefaultTheme puts the package styles back after a test changes them,
 // they are process-wide, and the other tests in this package render with them.
 func restoreDefaultTheme(t *testing.T) {
 	t.Helper()
@@ -69,7 +69,7 @@ func TestColorlessThemeSetsNoColor(t *testing.T) {
 	ApplyTheme(dark.Colorless())
 
 	// An unset color must leave the style with no foreground at all, rather
-	// than a color named "" — that's what keeps NO_COLOR output clean.
+	// than a color named "", that's what keeps NO_COLOR output clean.
 	for name, s := range map[string]lipgloss.Style{
 		"title":     titleStyle,
 		"status2xx": code2xxStyle,
@@ -84,7 +84,7 @@ func TestColorlessThemeSetsNoColor(t *testing.T) {
 		t.Errorf("focused = %v, want NoColor", focused)
 	}
 
-	// Attributes that aren't colors survive: the UI still reads as structured.
+	// Non-color attributes remain set so the UI still reads as structured.
 	if !titleStyle.GetBold() {
 		t.Error("title should stay bold without color")
 	}

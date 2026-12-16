@@ -1,9 +1,9 @@
 // Package proxy is the transport-capture engine. It runs an HTTP proxy that a
-// child process is pointed at (via HTTP_PROXY/HTTPS_PROXY). Plain requests are
-// forwarded and captured; CONNECT requests are TLS-terminated with an on-the-fly
-// leaf cert (man-in-the-middle) so HTTPS traffic is visible too. Once a
-// decrypted, bidirectional byte stream exists, it hands off to the protocol
-// registry — the engine itself is protocol-agnostic.
+// child process uses via its proxy environment variables. Plain requests are
+// forwarded and captured. CONNECT requests decrypt TLS locally with an
+// on-the-fly leaf cert (man-in-the-middle) so HTTPS traffic is visible too.
+// Once a decrypted, bidirectional byte stream exists, it hands off to the
+// protocol registry, and the engine itself is protocol-agnostic.
 package proxy
 
 import (
@@ -30,9 +30,9 @@ type Proxy struct {
 	mitm   *scope.Set // policy: which TLS hosts to intercept vs. pass through
 	ln     net.Listener
 
-	// upstreamTLS builds the TLS config used to dial the real server for a given
+	// upstreamTLS builds the TLS config used to dial the real server for an
 	// SNI. Overridable (see SetUpstreamTLS) mainly so tests can trust a test
-	// server's certificate; nil means "verify normally against system roots".
+	// server's certificate. A nil value verifies normally against system roots.
 	upstreamTLS func(sni string) *tls.Config
 }
 
@@ -51,11 +51,12 @@ func (p *Proxy) upstreamConfig(sni string) *tls.Config {
 	return &tls.Config{ServerName: sni}
 }
 
-// SetMITMPolicy sets which TLS hosts get man-in-the-middled. A nil policy (the
-// default) MITMs every host. In-scope ⇒ intercept; out-of-scope ⇒ blind tunnel
-// (the encrypted bytes are forwarded untouched and only counted). CONNECT
-// policy uses its requested host; transparent TLS policy uses ClientHello SNI,
-// falling back to the numeric original destination when SNI is absent.
+// SetMITMPolicy sets which TLS hosts are intercepted. A nil policy (the
+// default) intercepts every host. In-scope hosts are intercepted, and
+// out-of-scope hosts use a blind tunnel where encrypted bytes are forwarded
+// untouched and only counted. CONNECT policy uses its requested host.
+// Transparent TLS policy uses ClientHello SNI, or the numeric original
+// destination when SNI is absent.
 func (p *Proxy) SetMITMPolicy(s *scope.Set) { p.mitm = s }
 
 func (p *Proxy) shouldMITM(host string) bool {
@@ -76,8 +77,8 @@ func (p *Proxy) Listen(addr string) error {
 	return nil
 }
 
-// Addr is the bound address ("127.0.0.1:54321"), for building the child's
-// HTTP_PROXY value.
+// Addr is the bound address ("127.0.0.1:54321"), used to build the child's
+// proxy URL.
 func (p *Proxy) Addr() string {
 	if p.ln == nil {
 		return ""
@@ -104,7 +105,7 @@ func (p *Proxy) Close() error {
 }
 
 func (p *Proxy) handle(conn net.Conn) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	br := bufio.NewReader(conn)
 	peek, err := br.Peek(8)
 	if err != nil {
@@ -117,8 +118,9 @@ func (p *Proxy) handle(conn net.Conn) {
 	p.handlePlain(conn, br)
 }
 
-// handleConnect implements HTTPS interception: acknowledge the tunnel, present
-// a MITM leaf cert to the client, dial the real upstream over TLS, then bridge.
+// handleConnect handles HTTPS interception. It acknowledges the tunnel and
+// presents a MITM leaf cert to the client, then dials the real upstream over
+// TLS and bridges both sides.
 func (p *Proxy) handleConnect(conn net.Conn, br *bufio.Reader) {
 	line, err := readRequestLine(br)
 	if err != nil {
@@ -153,10 +155,10 @@ func (p *Proxy) interceptTLS(client net.Conn, target, host string) {
 		return
 	}
 
-	// Terminate TLS toward the client using a cert minted for the SNI it asks
-	// for. This is the man-in-the-middle: the client believes it reached host.
-	// Advertising h2 via ALPN lets HTTP/2 (and thus gRPC) clients negotiate it
-	// with us instead of silently downgrading.
+	// End client TLS using a cert issued for the requested SNI. This is the
+	// man-in-the-middle: the client treats the proxy as host. Advertising h2
+	// via ALPN lets HTTP/2 and gRPC clients negotiate it with us instead of
+	// silently downgrading.
 	clientTLS := tls.Server(client, &tls.Config{
 		NextProtos: []string{"h2", "http/1.1"},
 		GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
@@ -176,19 +178,19 @@ func (p *Proxy) interceptTLS(client net.Conn, target, host string) {
 	}
 
 	// HTTP/2 takes a completely different path (framed, multiplexed) handled by
-	// Go's h2 stack; HTTP/1.x and WebSocket stay on the byte-level bridge.
+	// Go's h2 stack. HTTP/1.x and WebSocket use the byte-level bridge.
 	if clientTLS.ConnectionState().NegotiatedProtocol == "h2" {
 		p.serveH2(clientTLS, target, sni)
 		return
 	}
 
-	// Dial the real upstream and verify its certificate normally — we MITM the
+	// Dial the real upstream and verify its certificate normally, we MITM the
 	// client, but we are still a correct TLS client to the server.
 	upstream, err := tls.Dial("tcp", target, p.upstreamConfig(sni))
 	if err != nil {
 		return
 	}
-	defer upstream.Close()
+	defer func() { _ = upstream.Close() }()
 
 	flow := capture.NewFlow(client.RemoteAddr().String(), target)
 	flow.SNI = sni
@@ -198,10 +200,10 @@ func (p *Proxy) interceptTLS(client net.Conn, target, host string) {
 
 // HandleTransparent processes a connection captured by transparent redirection,
 // whose original destination is target ("host:port"). It sniffs the first byte
-// to tell TLS from plaintext and routes into the same pipeline as CONNECT — so
-// transparent mode inherits MITM, scope, h2/gRPC, and interception for free.
+// to tell TLS from plaintext and routes into the same pipeline as CONNECT.
+// Transparent mode gets MITM, scope, h2/gRPC, and interception automatically.
 func (p *Proxy) HandleTransparent(conn net.Conn, target string) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	host := hostOnly(target)
 	br := bufio.NewReader(conn)
 	first, err := br.Peek(1)
@@ -224,14 +226,14 @@ func (p *Proxy) HandleTransparent(conn net.Conn, target string) {
 	if err != nil {
 		return
 	}
-	defer upstream.Close()
+	defer func() { _ = upstream.Close() }()
 	flow := capture.NewFlow(conn.RemoteAddr().String(), target)
 	p.bridge(flow, rw(conn, br), upstream)
 }
 
 // handlePlain forwards a non-CONNECT (plaintext HTTP) proxy request. NOTE: for
 // v1 this forwards the request in the absolute-form the client sent, which most
-// origin servers accept; strict origin-form rewriting is a documented follow-up.
+// origin servers accept. Strict origin-form rewriting is a documented follow-up.
 func (p *Proxy) handlePlain(conn net.Conn, br *bufio.Reader) {
 	line, err := peekRequestLine(br)
 	if err != nil {
@@ -254,21 +256,21 @@ func (p *Proxy) handlePlain(conn net.Conn, br *bufio.Reader) {
 	if err != nil {
 		return
 	}
-	defer upstream.Close()
+	defer func() { _ = upstream.Close() }()
 
 	flow := capture.NewFlow(conn.RemoteAddr().String(), target)
 	p.bridge(flow, rw(conn, br), upstream)
 }
 
-// passthrough tunnels an out-of-scope TLS connection without decrypting it: the
-// encrypted bytes flow both ways untouched and are only counted, so the flow
-// still shows up in the traffic pane as opaque.
+// passthrough tunnels an out-of-scope TLS connection without decrypting it. The
+// encrypted bytes flow both ways untouched and are only counted. The flow still
+// appears in the traffic pane as opaque.
 func (p *Proxy) passthrough(client net.Conn, target, host string) {
 	upstream, err := net.Dial("tcp", target)
 	if err != nil {
 		return
 	}
-	defer upstream.Close()
+	defer func() { _ = upstream.Close() }()
 
 	flow := capture.NewFlow(client.RemoteAddr().String(), target)
 	flow.SNI = host
@@ -290,7 +292,9 @@ func (p *Proxy) passthrough(client net.Conn, target, host string) {
 		for {
 			n, err := src.Read(buf)
 			if n > 0 {
-				dst.Write(buf[:n])
+				if _, werr := dst.Write(buf[:n]); werr != nil {
+					return
+				}
 				total += n
 				m.Summary = fmt.Sprintf("%s %s (passthrough)", arrow, humanBytes(total))
 				touch()
@@ -318,8 +322,8 @@ type connectionProtocol interface {
 	) error
 }
 
-// bridge is the shared hand-off: detect the protocol from the first client
-// bytes, register the flow, and let the protocol drive both directions.
+// bridge is the shared hand-off. It detects the protocol from the first client
+// bytes and registers the flow, then delegates both directions to that protocol.
 func (p *Proxy) bridge(flow *capture.Flow, client, server net.Conn) {
 	cbr := asReader(client)
 	proto := detectFrom(cbr)
@@ -341,9 +345,9 @@ func (p *Proxy) bridge(flow *capture.Flow, client, server net.Conn) {
 	}
 }
 
-// --- small helpers ---------------------------------------------------------
+// Small helpers.
 
-// asReader returns the *bufio.Reader for a conn, reusing the one we may have
+// asReader returns the buffered reader for a conn, reusing the one we may have
 // already wrapped (via rw) so buffered/peeked bytes are not lost.
 func asReader(c net.Conn) *bufio.Reader {
 	if w, ok := c.(*peekConn); ok {
@@ -373,11 +377,10 @@ func readRequestLine(br *bufio.Reader) (string, error) {
 }
 
 // peekRequestLine returns the first line without consuming it. It must never
-// ask bufio for more bytes than are already buffered — Peek blocks until its
-// count is satisfied, and after sending a request the client is waiting on us,
-// so demanding unsent bytes would deadlock. We scan what a Read already
-// delivered (a small localhost request arrives in one segment) and grow only up
-// to the buffer size.
+// ask bufio for more bytes than are already buffered. Peek blocks until its
+// count is satisfied, and a client waiting on our response would deadlock if we
+// demanded unsent bytes. We scan what a Read already delivered (a small
+// localhost request arrives in one segment) and grow only up to the buffer size.
 func peekRequestLine(br *bufio.Reader) (string, error) {
 	if _, err := br.Peek(1); err != nil {
 		return "", err

@@ -1,5 +1,5 @@
 // Package export renders captured flows into portable formats: a curl command
-// for a single request, and a HAR 1.2 archive for a whole session. Only
+// for one request, and a HAR 1.2 archive for a whole session. Only
 // request/response protocols (HTTP/1, HTTP/2, gRPC) are exportable.
 package export
 

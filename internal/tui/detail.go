@@ -13,24 +13,24 @@ import (
 	"github.com/citizen-123/cli-capture/internal/capture"
 )
 
-// jsonExpandStyle marks content this view has decoded from a JSON string —
-// an embedded JSON payload or escaped-newline text — rather than what was
+// jsonExpandStyle marks content this view has decoded from a JSON string,
+// an embedded JSON payload or escaped-newline text, rather than what was
 // literally on the wire. It is deliberately its own style, not a reuse of
-// jsonKeyStyle/jsonStrStyle/etc., because those label JSON token *kinds*
-// while this one labels a render-time transform: the reader must never
+// jsonKeyStyle/jsonStrStyle/etc., because those mark kinds of JSON tokens
+// while this one marks a render-time transform: the reader must never
 // confuse "this is what the string contained, unescaped" with "this is what
-// the string looked like on the wire," since verbatim capture is the whole
-// point of this tool.
+// the string looked like on the wire," since this tool captures traffic
+// verbatim.
 var jsonExpandStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("245")).Italic(true)
 
 // maxEmbedDepth bounds how many levels of JSON-embedded-in-a-JSON-string this
 // view will unwrap (tool-call args containing tool-call args containing MCP
-// payloads, and so on). Captured traffic is adversarial by construction —
-// this is a MITM proxy sitting on a target process's own bytes — so a
+// payloads, and so on). Captured traffic is adversarial by construction,
+// this is a MITM proxy sitting on a target process's own bytes, so a
 // malicious or malformed payload could otherwise nest escaped JSON arbitrarily
-// deep and blow up render time/stack depth for no operator benefit. Six
-// levels comfortably covers real agent/tool-call nesting seen in practice
-// while keeping a hard ceiling.
+// deep and blow up render time/stack depth for no operator benefit. A limit
+// of 6 covers real agent/tool-call nesting seen in practice while keeping a
+// hard ceiling.
 const maxEmbedDepth = 6
 
 // wrapDetail renders a flow's detail and hard-wraps it to width. Hardwrap is
@@ -48,7 +48,7 @@ func wrapDetail(f *capture.Flow, width int) string {
 // renderFlowDetail formats a full view of one flow: metadata, request and
 // response (headers + body), and the ordered message list for streaming flows.
 // expand controls whether JSON-string bodies get their embedded
-// JSON/escaped-newline values unwrapped (see prettyJSON) — a pure parameter
+// JSON/escaped-newline values unwrapped (see prettyJSON), a pure parameter
 // rather than a package-level flag so a caller can render either way without
 // touching shared state.
 func renderFlowDetail(f *capture.Flow, width int, expand bool) string {
@@ -106,9 +106,9 @@ func renderMessage(m *capture.Message, width int, expand bool) string {
 }
 
 // bodyPreview shows JSON pretty-printed and syntax-highlighted, other textual
-// bodies as-is, and binary bodies as a hex dump — all capped so a large body
-// can't flood the pane. expand is threaded straight through to prettyJSON;
-// this function itself never inspects string contents.
+// bodies as-is, and binary bodies as a hex dump, all capped so a large body
+// can't flood the pane. expand is passed straight through to prettyJSON.
+// This function itself never inspects string contents.
 func bodyPreview(body []byte, expand bool) string {
 	// JSON gets pretty-printed and colored (the detail view is scrollable, so a
 	// larger cap is fine here than for the plain/hex fallbacks).
@@ -137,12 +137,12 @@ func bodyPreview(body []byte, expand bool) string {
 }
 
 // prettyJSON reports whether body is JSON and, if so, returns it indented and
-// syntax-highlighted. json.Indent both validates and pretty-prints; the
-// colorizer then runs over the canonical output. When expand is true, string
-// values that are themselves embedded JSON or escaped-newline text get
-// unwrapped inline (see colorizeJSON/expandString) — a pure parameter, not a
-// package-level flag, so this stays safe to call from anywhere without
-// touching shared state and a future toggle can flip it per render.
+// syntax-highlighted. Standard JSON indentation both validates and
+// pretty-prints before the colorizer runs over the canonical output. When
+// expand is true, string values that contain embedded JSON or escaped-newline
+// text are unwrapped inline (see colorizeJSON and expandString). Passing
+// expand as a parameter avoids shared state so callers can invoke this safely
+// from anywhere and toggle it per render.
 func prettyJSON(body []byte, expand bool) (string, bool) {
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) == 0 || (trimmed[0] != '{' && trimmed[0] != '[') {
@@ -162,9 +162,9 @@ func prettyJSON(body []byte, expand bool) (string, bool) {
 // When expand is true, string VALUES (never keys) are checked for embedded
 // JSON or escaped-newline text and unwrapped inline via expandString;
 // embedDepth tracks how many such unwraps deep we already are so the
-// recursion can be capped at maxEmbedDepth. This never mutates s — it only
-// changes what gets rendered to the screen, so the underlying captured bytes
-// (and every export path, which never calls this) stay verbatim.
+// recursion can be capped at maxEmbedDepth. This never mutates s and only
+// changes what gets rendered to the screen. The underlying captured bytes
+// (and every export path, which never calls this) remain verbatim.
 func colorizeJSON(s []byte, expand bool, embedDepth int) string {
 	var b strings.Builder
 	for i := 0; i < len(s); {
@@ -228,7 +228,7 @@ func colorizeJSON(s []byte, expand bool, embedDepth int) string {
 }
 
 // lineIndent returns the leading whitespace of the line containing byte
-// offset pos in s. json.Indent's output uses exactly this indentation to mark
+// offset pos in s. The indented JSON output uses this indentation to mark
 // nesting depth, so it's what we reuse to align an expanded value under the
 // key that introduced it.
 func lineIndent(s []byte, pos int) string {
@@ -243,18 +243,17 @@ func lineIndent(s []byte, pos int) string {
 	return string(s[start:end])
 }
 
-// expandString checks whether a JSON string VALUE token (raw, exactly as it
-// appears in the source — quotes and escapes included) decodes to embedded
-// JSON or to text containing escaped newlines, and if so returns it expanded
-// and visibly marked. ok is false for anything else (plain text, truncated or
-// merely JSON-shaped-but-invalid content), telling the caller to fall back to
-// normal string coloring. This never panics: captured bodies are frequently
-// truncated mid-string, and a string that merely starts with '{' is common
-// (ordinary prose) and must not be treated as JSON.
+// expandString checks whether a raw JSON string value (as it appears in the
+// source with quotes and escapes) decodes to embedded JSON or to text with
+// escaped newlines. When it does, expandString returns the expanded, marked
+// output and true. It returns false for plain text, truncated literals, or
+// invalid JSON-like text so the caller falls back to normal string coloring.
+// This never panics because captured bodies are often truncated mid-string,
+// and ordinary prose starting with '{' must not be treated as JSON.
 func expandString(raw, prefix string, embedDepth int) (string, bool) {
 	var decoded string
 	if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
-		return "", false // not a well-formed JSON string literal (e.g. truncated capture)
+		return "", false // not a well-formed JSON string literal (such as a truncated capture)
 	}
 
 	if embedDepth < maxEmbedDepth {
@@ -274,7 +273,7 @@ func expandString(raw, prefix string, embedDepth int) (string, bool) {
 		// The decoded text is untrusted capture data. Preserve line breaks for
 		// readability, but never pass other terminal control characters through
 		// to the renderer. Normalize CRLF first so Windows line endings keep
-		// their intended layout; a lone carriage return is rendered visibly.
+		// their intended layout. A stray carriage return is rendered visibly.
 		decoded = sanitizeExpandedText(strings.ReplaceAll(decoded, "\r\n", "\n"))
 		lines := strings.Split(decoded, "\n")
 		for i, ln := range lines {
@@ -306,11 +305,10 @@ func sanitizeExpandedText(s string) string {
 	return b.String()
 }
 
-// markExpanded prefixes every line of content with prefix plus a distinctly
-// styled bar, and labels the block, so decoded/render-time content can never
-// be mistaken for what was literally on the wire — even if the view is
-// scrolled to a point where the label itself isn't visible, the bar on every
-// line still carries the signal.
+// markExpanded prefixes every line of content with prefix plus a styled bar
+// and adds a header label so render-time decoded content is distinct from raw
+// wire bytes. Even when scrolled past the header label, the bar on each line
+// marks the block as expanded.
 func markExpanded(label, content, prefix string) string {
 	bar := prefix + jsonExpandStyle.Render("┃ ")
 	lines := strings.Split(content, "\n")

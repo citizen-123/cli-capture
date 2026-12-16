@@ -16,7 +16,7 @@ const (
 	opPong         = 0xA
 )
 
-// Exported opcodes for external injectors (see capture.Injector).
+// Exported opcodes for external injectors (see Injector in package capture).
 const (
 	WSText   byte = opText
 	WSBinary byte = opBinary
@@ -78,8 +78,8 @@ func readWSFrame(r *bufio.Reader) (*wsFrame, error) {
 }
 
 // encode serializes the frame to wire bytes. If Masked, the payload is re-masked
-// with MaskKey — reusing the original key reproduces the exact ciphertext for an
-// unchanged payload and stays valid for an edited one.
+// with MaskKey: reusing the original key reproduces the exact ciphertext for an
+// unchanged payload and produces valid framing for an edited one.
 func (fr *wsFrame) encode() []byte {
 	n := len(fr.Payload)
 	b0 := fr.Opcode
@@ -117,7 +117,7 @@ func (fr *wsFrame) encode() []byte {
 	return append(out, fr.Payload...)
 }
 
-// wsMask applies (or reverses — it is its own inverse) the RFC 6455 masking.
+// wsMask applies (or reverses, it is its own inverse) the RFC 6455 masking.
 func wsMask(p []byte, key [4]byte) {
 	for i := range p {
 		p[i] ^= key[i%4]

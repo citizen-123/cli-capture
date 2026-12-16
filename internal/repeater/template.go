@@ -57,8 +57,8 @@ func FromFlow(f *capture.Flow) (*Template, error) {
 	}, nil
 }
 
-// cloneHeader copies a captured message's headers (a plain map) into an
-// http.Header we own.
+// cloneHeader copies a captured message's headers (a plain map) into a new
+// header map we own.
 func cloneHeader(h map[string][]string) http.Header {
 	out := make(http.Header, len(h))
 	for k, v := range h {
@@ -68,7 +68,7 @@ func cloneHeader(h map[string][]string) http.Header {
 }
 
 // Variables returns every distinct variable referenced across the URL, header
-// values, and body — the set a caller must supply values for.
+// values, and body, the set a caller must supply values for.
 func (t *Template) Variables() []string {
 	var out []string
 	seen := map[string]bool{}
@@ -95,7 +95,7 @@ func (t *Template) Variables() []string {
 	return out
 }
 
-// Render substitutes vars and builds a concrete *http.Request. Substitution is
+// Render substitutes vars and builds a concrete HTTP request. Substitution is
 // applied to logical HTTP bodies and uncompressed gRPC payloads before their
 // final wire encoding. Host and Content-Length are always left to the client.
 func (t *Template) Render(vars map[string]string) (*http.Request, error) {

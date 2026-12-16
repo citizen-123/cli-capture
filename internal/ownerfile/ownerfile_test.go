@@ -22,7 +22,7 @@ func TestWriteReplacesDestinationInode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer legacy.Close()
+	defer func() { _ = legacy.Close() }()
 	oldInfo, err := legacy.Stat()
 	if err != nil {
 		t.Fatal(err)

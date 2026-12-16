@@ -1,7 +1,7 @@
 // Package ca generates a local man-in-the-middle certificate authority and
-// mints leaf certificates for intercepted TLS hosts on demand. The child
-// process trusts this CA because the runner points its trust-store env vars
-// (SSL_CERT_FILE, NODE_EXTRA_CA_CERTS, …) at the exported PEM.
+// issues leaf certificates for intercepted TLS hosts on demand. The child
+// process accepts this CA because the runner points its OpenSSL and Node
+// trust-store environment variables at the exported PEM.
 package ca
 
 import (
@@ -39,8 +39,8 @@ func LoadOrCreate(dir string) (*CA, error) {
 		return nil, err
 	}
 	// MkdirAll leaves an existing directory's mode alone, so a dir the user
-	// created by hand arrives as 0755 under the usual umask. This dir holds the
-	// CA key and captured credentials; narrow it either way.
+	// created by hand arrives as 0755 under the usual umask. This dir stores the
+	// CA key and captured credentials. Narrow its permissions either way.
 	if err := os.Chmod(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -125,8 +125,8 @@ func create(certPath, keyPath string) (*CA, error) {
 // child will load.
 func (c *CA) CertPEM() []byte { return c.certPEM }
 
-// LeafFor returns (minting and caching if necessary) a leaf certificate valid
-// for host. host may be a DNS name or an IP literal.
+// LeafFor returns a leaf certificate valid for host, generating and caching one
+// if needed. host may be a DNS name or an IP literal.
 func (c *CA) LeafFor(host string) (*tls.Certificate, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

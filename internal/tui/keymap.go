@@ -8,10 +8,9 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// Action names a thing the UI can do. Keys are bound to actions rather than to
-// code, so a binding can move without touching the dispatch, and so the help
-// overlay can be rendered from the same table the dispatcher reads — the two
-// used to be written out separately and had already drifted apart.
+// Action names a thing the UI can do. Keys are bound to actions instead of
+// handlers directly, so bindings can change without touching dispatch. The
+// help overlay renders from the same table so the two stay in sync.
 type Action string
 
 // Unbind removes a default binding: `"keys": {"traffic": {"x": "none"}}`.
@@ -165,7 +164,7 @@ func knownActions() []string {
 	return out
 }
 
-// actionInContext reports whether ctx's dispatch handles a — i.e. a appears in
+// actionInContext reports whether ctx's dispatch handles a, that is, a appears in
 // that context's defaults. Unbind is handled by the caller.
 func actionInContext(ctx string, a Action) bool {
 	for _, b := range defaults[ctx] {
@@ -191,7 +190,7 @@ func contextActions(ctx string) []string {
 }
 
 // DefaultLeader is the tmux-style prefix: press it, then a command key. Using a
-// leader means only this one key is taken from the target — everything else in
+// leader means only this one key is taken from the target, everything else in
 // the terminal pane passes through untouched.
 const DefaultLeader = "ctrl+a"
 
@@ -204,7 +203,7 @@ type KeyMap struct {
 
 // controlKeyType resolves the control-key spellings Bubble Tea can report to
 // their runtime identity. Ctrl+Space needs one explicit alias because terminals
-// encode it as NUL, which Bubble Tea names "ctrl+@".
+// encode it as NUL, which Bubble Tea names "ctrl+@."
 func controlKeyType(name string) (tea.KeyType, bool) {
 	if name == "ctrl+space" {
 		return tea.KeyCtrlAt, true
@@ -256,16 +255,15 @@ func NewKeyMap(leader string, overrides map[string]map[string]string) (KeyMap, e
 		binds := overrides[ctx]
 		for _, key := range sortedMapKeys(binds) {
 			action := Action(binds[key])
-			// Validate per context, not against the global action set: an action
-			// only dispatches in the contexts whose handler knows it, so
-			// accepting it elsewhere would store a binding that can never fire —
-			// the silent no-op the config layer promises to reject.
+			// Validate per context instead of globally because an action only
+			// dispatches in contexts whose handler supports it. Accepting it
+			// elsewhere would store a silent no-op binding.
 			if action != Unbind && !actionInContext(ctx, action) {
 				return KeyMap{}, fmt.Errorf("keys: %s: action %q is not available in this context (have %v)", ctx, action, contextActions(ctx))
 			}
 			// Runtime leader handling precedes traffic lookup, and the
 			// double-leader branch precedes leader-command lookup. Modal
-			// contexts route around onKey and can bind the same control key.
+			// contexts handle keys outside onKey and can bind the same control key.
 			// Compare Bubble Tea's KeyType identity so aliases such as
 			// ctrl+space and ctrl+@ cannot silently evade this check.
 			if ctx == ctxLeader || ctx == ctxTraffic {
@@ -308,7 +306,7 @@ func (k KeyMap) Action(ctx, key string) Action {
 }
 
 // claims reports whether the keymap explicitly owns key, including an
-// override to "none". This lets built-in multi-key motions honor an explicit
+// override to "none." This lets built-in multi-key motions honor an explicit
 // unbind while still using otherwise-unclaimed keys as prefixes.
 func (k KeyMap) claims(ctx, key string) bool {
 	if k.binds == nil {

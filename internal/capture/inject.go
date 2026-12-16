@@ -8,7 +8,7 @@ type Injector interface {
 	Inject(dir Direction, opcode byte, payload []byte) error
 }
 
-// SessionRegistrar is an optional capability a Tamperer may also implement.
+// SessionRegistrar is an optional capability a Tamperer may also provide.
 // Streaming protocol handlers type-assert their tamper to it and register their
 // live session so the UI can inject into it; a tamper that doesn't support
 // injection simply won't satisfy the assertion.

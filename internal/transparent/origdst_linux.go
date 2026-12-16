@@ -10,12 +10,13 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// ip6OriginalDst is IPV6_ORIGINAL_DST; x/sys/unix does not name it.
+// ip6OriginalDst is the Linux socket option constant for the IPv6 original
+// destination, which x/sys/unix does not define.
 const ip6OriginalDst = 80
 
-// OriginalDst returns the pre-redirect destination of a transparently-proxied
-// connection by reading SO_ORIGINAL_DST (IPv4) or IPV6_ORIGINAL_DST (IPv6) from
-// the socket, which the kernel's NAT REDIRECT preserves.
+// OriginalDst returns the pre-redirect destination of a transparently proxied
+// connection by reading SO_ORIGINAL_DST (IPv4) or the IPv6 original-destination
+// socket option from the socket, which the kernel's NAT REDIRECT preserves.
 func OriginalDst(conn *net.TCPConn) (string, error) {
 	level, opt, size := unix.SOL_IP, unix.SO_ORIGINAL_DST, 16
 	if isIPv6(conn) {

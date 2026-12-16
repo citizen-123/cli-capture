@@ -149,7 +149,7 @@ func TestDisabledForwardsImmediately(t *testing.T) {
 }
 
 // TestResponsesNotInterceptedByDefault: enabling request interception must not
-// pause responses — response interception is a separate opt-in toggle.
+// pause responses, response interception is a separate opt-in toggle.
 func TestResponsesNotInterceptedByDefault(t *testing.T) {
 	e := NewEngine()
 	set, _ := scope.Build([]string{"*.github.com"}, nil, false)

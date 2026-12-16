@@ -75,7 +75,7 @@ func TestStartupRedirectsDiagnosticsBeforeConfiguration(t *testing.T) {
 	}
 
 	if runtime.GOOS == "windows" {
-		return // Windows os.Chmod controls read-only state, not Unix mode bits.
+		return // On Windows, chmod controls read-only state, not Unix mode bits.
 	}
 	dirInfo, err := os.Stat(dir)
 	if err != nil {

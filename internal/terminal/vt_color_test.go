@@ -6,13 +6,13 @@ import (
 )
 
 // TestVTTruecolorReachesThePane drives a real truecolor SGR through the
-// emulator. This is the regression the vt10x → x/vt migration exists for:
+// emulator. This regression motivated the vt10x → x/vt migration. Because
 // vt10x packed 24-bit colors into the same numeric space as palette indices,
-// so this cell used to render as "38;5;16737280" — a palette index 16M out of
-// range, which terminals drop, leaving the text default-white. x/vt's Style
-// keeps a color.Color (a distinct Go type per color kind — see
-// TestVTPaletteColorIsDistinctFromTruecolor) instead of one shared uint32, so
-// the ambiguity can't recur.
+// this cell used to render as "38;5;16737280," a palette index 16M out of
+// range that terminals drop. The text then rendered as default-white. x/vt's
+// Style keeps a Go color interface value (a distinct concrete type per color
+// kind, see TestVTPaletteColorIsDistinctFromTruecolor) instead of one shared
+// uint32, so the ambiguity can't recur.
 func TestVTTruecolorReachesThePane(t *testing.T) {
 	vt := NewVT(20, 2, nil)
 	if _, err := vt.Write([]byte("\x1b[38;2;255;100;0mORANGE\x1b[0m")); err != nil {
@@ -47,10 +47,10 @@ func TestVTTruecolorBackground(t *testing.T) {
 
 // TestVTNearBlackTruecolorSurvives is the concrete case the old vt10x-backed
 // code could never represent: a truecolor triple that packs to a value under
-// 256 (e.g. rgb(0,0,200) packs to 200) is numerically indistinguishable from
-// a palette index in vt10x's shared-uint32 encoding, so it always rendered as
-// palette color 200 instead of a near-black blue. x/vt keeps truecolor and
-// palette as distinct Go types (color.RGBA vs ansi.IndexedColor), so this
+// 256 (like rgb(0,0,200), which packs to 200) is numerically indistinguishable
+// from a palette index in vt10x's shared-uint32 encoding, so it always
+// rendered as palette color 200 instead of a near-black blue. x/vt keeps
+// truecolor and palette as distinct Go types (RGBA vs IndexedColor), so this
 // must now round-trip as truecolor.
 func TestVTNearBlackTruecolorSurvives(t *testing.T) {
 	vt := NewVT(20, 2, nil)

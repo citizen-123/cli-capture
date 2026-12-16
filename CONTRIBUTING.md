@@ -1,8 +1,6 @@
 # Contributing
 
-Thanks for wanting to help. This project tracks **all** work through issues —
-an issue is the record of a piece of work from "someone thought of it" to
-"a PR closed it". If work is happening, there's an issue for it.
+Thanks for wanting to help. This project tracks all work through issues. An issue records a piece of work from the initial idea until a PR closes it. If work is happening, open an issue for it.
 
 ## How work moves
 
@@ -20,67 +18,44 @@ flowchart LR
 
 ### 1. Raise an issue
 
-Everything starts here — features, bugs, and documentation fixes alike. For a
-one-line typo the issue can be one sentence; the point isn't ceremony, it's
-that the work is visible and has somewhere to hang the conversation.
+Everything starts with an issue, including features, bugs, and documentation fixes. For a one-line typo, one sentence is enough to keep the work visible and track discussion.
 
-Say what you want to happen and why. If it's a bug, include what you ran, what
-you expected, and what happened instead. If it touches existing behavior, name
-the file or the command — the existing issues are a reasonable model for the
-level of detail that's useful.
+State what you want to happen and why. For a bug, include what you ran, what you expected, and what happened instead. If it touches existing behavior, specify the file or command. Existing issues show the level of detail that helps.
 
-Search open issues first; if one already covers your case, add to it rather
-than opening a second.
+Search open issues first. If one already covers your case, comment on it instead of opening a duplicate.
 
 ### 2. Discuss it, if it needs discussing
 
-Anything with a design question — a new UI concept, a config format, a change
-to how flows are stored — is worth a
-[Discussion](https://github.com/citizen-123/cli-capture/discussions) before
-code exists. Link the Discussion back to the issue, and link the issue from the
-Discussion, so neither is a dead end.
+For design questions (such as a new UI concept, a config format, or a change to flow storage), open a [Discussion](https://github.com/citizen-123/cli-capture/discussions) before writing code. Link the Discussion back to the issue and link the issue from the Discussion so neither thread goes orphaned.
 
 The split is deliberate:
 
-- The **issue** is the tracking record. It has a state, a label, and eventually
-  a PR.
-- The **Discussion** is where the argument happens — options, tradeoffs, people
-  disagreeing about the right shape.
+- The **issue** is the tracking record with a state, a label, and eventually a PR.
+- The **Discussion** is where options, trade-offs, and disagreements happen.
 
-Threads that resolve into "here's what we'll do" belong summarized back on the
-issue, so nobody has to read the whole Discussion to know the outcome.
+Summarize agreed decisions back on the issue so readers do not need to scan the whole Discussion to know the outcome.
 
-Small, obvious changes don't need this step. A bug with one sensible fix can go
-straight from issue to PR.
+Small, clear changes do not need a Discussion. A bug with a direct fix can go straight from issue to PR.
 
 ### 3. Wait for it to be accepted
 
-When the discussion resolves and the change is agreed, a maintainer labels the
-issue **`accepted`**. That label is the green light: it means the feature is
-wanted, the shape is settled, and a PR for it will be reviewed on its merits
-rather than re-litigated from scratch.
+When a design discussion resolves and maintainers agree on the change, a maintainer labels the issue **`accepted`**. That label confirms the design is settled and a PR will be reviewed on its merits rather than re-litigated from scratch.
 
-**Please don't start building an unaccepted feature issue.** Not because the
-work isn't welcome, but because it's a bad trade for you — an unaccepted issue
-is one where the maintainers haven't yet agreed the thing should exist, and a
-finished PR is an expensive way to discover that.
+Wait for the **`accepted`** label before building a feature. An unaccepted issue has not yet been agreed on by maintainers, and writing a full PR upfront risks wasted effort.
 
-Bugs and documentation fixes don't need `accepted` — just go.
+Bugs and documentation fixes do not need `accepted`. You can open a PR directly.
 
 ### 4. Open a PR that links the issue
 
-Branch off `main`, keep the change focused on the one issue, and put a closing
-keyword in the PR description:
+Branch off `main`, keep the change focused on one issue, and add a closing keyword in the PR description:
 
-```
+```text
 Closes #12
 ```
 
-That link is required, and not just as bookkeeping: it's what closes the issue
-on merge and what lets someone reading the history six months from now find the
-reasoning behind a change. A PR with no issue behind it will get one asked for.
+That link closes the issue on merge and lets future readers trace the reasoning behind a change. Maintainers will ask for a linked issue on PRs that omit one.
 
-Before you push:
+Before pushing, run the local checks:
 
 ```bash
 go build ./...
@@ -88,20 +63,18 @@ go vet ./...
 go test -race ./...
 ```
 
-CI runs the same three on every PR. It skips the build entirely for changes
-that only touch documentation — see `.github/scripts/needs-build.sh` for the
-exact rule — so a docs PR going green in seconds is expected, not a mistake.
+CI runs those three checks on every PR. It skips the Go build for documentation-only changes (see `.github/scripts/needs-build.sh`). A docs PR finishing in seconds is expected.
 
 ## Labels
 
 | Label | Meaning |
 |---|---|
-| `accepted` | agreed to be implemented — safe to start work |
-| `enhancement` | a feature request |
-| `bug` | something isn't working |
-| `documentation` | docs only |
-| `good first issue` | small and self-contained; a reasonable place to start |
-| `help wanted` | maintainers would particularly welcome a PR |
+| `accepted` | Agreed to be built; safe to start work |
+| `enhancement` | A feature request |
+| `bug` | Something is broken |
+| `documentation` | Docs only |
+| `good first issue` | Small and self-contained; a good place to start |
+| `help wanted` | Maintainers welcome outside PRs |
 
 ## Working on the code
 
@@ -112,26 +85,16 @@ go build -o cli-capture ./cmd/cli-capture
 ./cli-capture -- curl https://example.com
 ```
 
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the pieces fit —
-worth reading before a first change, particularly the split between transport
-capture and protocol parsing, which is the thing most likely to make a change
-land in the wrong package. The [docs](docs/) cover the tool from a user's side.
+Read [docs/explanation/architecture.md](docs/explanation/architecture.md) before a first code change, especially the split between transport capture and protocol parsing, which determines which package handles a change. The [docs](docs/) cover `cli-capture` from a user perspective.
 
-A few conventions the existing code follows:
+Existing code follows three conventions:
 
-- Comments explain *why*, not what. The interesting comments in this codebase
-  are the ones justifying a decision.
-- New behavior comes with a test. `internal/` is well covered; match what's
-  around you.
-- `gofmt` before committing.
+- Comments explain *why*, not what.
+- New behavior includes tests matching the coverage in `internal/`.
+- Run `gofmt` before committing.
 
 ## One thing to be careful about
 
-cli-capture captures live traffic verbatim — auth headers, cookies, tokens, and
-full request bodies. Session files, HAR exports, and `flagged.txt` all contain
-whatever the target sent, unredacted.
+`cli-capture` captures live traffic verbatim, including authorization headers, cookies, tokens, and full request bodies. Session files, HAR exports, and `flagged.txt` contain unredacted payloads.
 
-**Don't paste real captures into issues, Discussions, or PRs.** If you need to
-show a flow to explain a bug, use a synthetic one against a local server, or
-redact it carefully before posting. Once it's in a public thread it's public,
-and edit history keeps what you removed.
+**Do not paste real captures into issues, Discussions, or PRs.** Use a synthetic capture against a local server, or redact all secrets before posting. Edit history in public threads keeps removed text.

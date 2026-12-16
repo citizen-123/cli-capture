@@ -15,17 +15,17 @@ import (
 	"github.com/citizen-123/cli-capture/internal/proxy/ca"
 )
 
-// TestGzipResponseDecoded reproduces the screenshot case: an upstream returns
-// gzipped JSON, and the captured flow's response body must be the *decoded* JSON
-// (for display), while the client still receives the compressed bytes.
+// TestGzipResponseDecoded reproduces the screenshot case where an upstream
+// returns gzipped JSON. The captured flow's response body must contain the
+// decoded JSON for display while the client receives the compressed bytes.
 func TestGzipResponseDecoded(t *testing.T) {
 	const body = `{"servers":[{"name":"a"},{"name":"b"}]}`
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Content-Encoding", "gzip")
 		gz := gzip.NewWriter(w)
-		gz.Write([]byte(body))
-		gz.Close()
+		_, _ = gz.Write([]byte(body))
+		_ = gz.Close()
 	}))
 	defer upstream.Close()
 
@@ -39,17 +39,17 @@ func TestGzipResponseDecoded(t *testing.T) {
 		t.Fatal(err)
 	}
 	go px.Serve()
-	defer px.Close()
+	defer func() { _ = px.Close() }()
 
 	proxyURL, _ := url.Parse("http://" + px.Addr())
 	// DisableCompression so the client doesn't strip Content-Encoding before we
-	// see it; we want to prove the *proxy* decodes for capture.
+	// see it. We want to prove the proxy decodes for capture.
 	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL), DisableCompression: true}, Timeout: 5 * time.Second}
 	resp, err := client.Get(upstream.URL + "/v1/mcp_servers")
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 
 	flows := waitForFlows(store, 1, time.Second)
 	if len(flows) != 1 || flows[0].Response == nil {
@@ -67,7 +67,7 @@ func TestGzipResponseDecoded(t *testing.T) {
 func TestPlainHTTPCapture(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Test", "ok")
-		io.WriteString(w, "hello from upstream")
+		_, _ = io.WriteString(w, "hello from upstream")
 	}))
 	defer upstream.Close()
 
@@ -83,7 +83,7 @@ func TestPlainHTTPCapture(t *testing.T) {
 		t.Fatalf("listen: %v", err)
 	}
 	go px.Serve()
-	defer px.Close()
+	defer func() { _ = px.Close() }()
 
 	proxyURL, _ := url.Parse("http://" + px.Addr())
 	client := &http.Client{
@@ -96,7 +96,7 @@ func TestPlainHTTPCapture(t *testing.T) {
 		t.Fatalf("request through proxy: %v", err)
 	}
 	body, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
+	_ = resp.Body.Close()
 
 	if got := string(body); got != "hello from upstream" {
 		t.Fatalf("body not forwarded intact: %q", got)

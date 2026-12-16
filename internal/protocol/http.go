@@ -15,8 +15,8 @@ import (
 )
 
 // HTTP1 parses HTTP/1.x request/response exchanges. It is the reference
-// implementation for the Protocol interface: detect on the request line,
-// forward with a tamper hook, capture both sides into the Flow.
+// handler for the Protocol interface, detecting traffic from the request line
+// and forwarding both sides through the tamper hook into the Flow.
 type HTTP1 struct{}
 
 func (HTTP1) Name() capture.Protocol { return capture.ProtoHTTP1 }
@@ -62,7 +62,7 @@ func (HTTP1) handle(
 ) error {
 	f.Protocol = capture.ProtoHTTP1
 
-	// --- request ---
+	// Request phase.
 	req, err := http.ReadRequest(client.Reader)
 	if err != nil {
 		f.Status = capture.StatusError
@@ -91,8 +91,8 @@ func (HTTP1) handle(
 	touch()
 
 	// WebSocket is an HTTP upgrade: hand the connection to the frame pump after
-	// relaying the handshake. The handshake itself is not tampered (editing it
-	// would break the Sec-WebSocket-Accept computation); data frames are.
+	// relaying the handshake. The handshake itself is not tampered because
+	// editing it would break Sec-WebSocket-Accept, while data frames can be.
 	if isWebSocketUpgrade(req) {
 		return handleWebSocket(f, req, client, server, tamper, touch, closeUpgradeConnections)
 	}
@@ -119,7 +119,7 @@ func (HTTP1) handle(
 			return err
 		}
 	} else if err := req.Write(server); err != nil {
-		// req.Write emits correct origin-form with a Host header, converting a
+		// Writing the request emits origin-form with a Host header, converting a
 		// proxied absolute-form request into what an origin server expects.
 		return err
 	}
@@ -127,12 +127,12 @@ func (HTTP1) handle(
 		return err
 	}
 
-	// --- response ---
+	// Response phase.
 	// A server may send any number of informational responses before the
 	// response that completes the exchange. Relay those immediately, but do not
 	// expose them as the captured response or offer them to interception.
-	// Status 101 is different: it terminates HTTP semantics and switches
-	// protocols, so it is handled below as the terminal response.
+	// Status 101 is different: it ends HTTP framing and switches protocols, so
+	// it is handled below as the final HTTP response.
 	var resp *http.Response
 	for {
 		resp, err = http.ReadResponse(server.Reader, req)
@@ -146,7 +146,7 @@ func (HTTP1) handle(
 
 		rawInterim, dumpErr := httputil.DumpResponse(resp, true)
 		// Informational responses cannot have HTTP message bodies. Close anyway
-		// so a future net/http implementation cannot leave resources attached.
+		// so a future net/http version cannot leave resources attached.
 		_ = resp.Body.Close()
 		if dumpErr != nil {
 			return failHTTP1Response(f, dumpErr, touch)
@@ -163,9 +163,9 @@ func (HTTP1) handle(
 		_ = resp.Body.Close()
 		return failHTTP1Response(f, err, touch)
 	}
-	// DumpResponse restores resp.Body, so re-read it for the de-chunked body,
-	// then decompress per Content-Encoding. This is display-only — the client is
-	// forwarded the serialized compressed response below.
+	// DumpResponse restores the response body, so re-read it for the de-chunked
+	// body, then decompress per Content-Encoding. This is display-only, the
+	// client is forwarded the serialized compressed response below.
 	deChunked, err := io.ReadAll(resp.Body)
 	if err != nil {
 		_ = resp.Body.Close()
@@ -231,11 +231,12 @@ func relayHTTP1Upgrade(client, server *bufio.ReadWriter, closeConnections func()
 
 	first := <-errs
 	if closeConnections != nil {
-		// A switched connection terminates when either direction closes. Closing
-		// both owned connections unblocks the opposite copy, avoiding the
+		// A switched connection ends when either direction closes. Closing both
+		// owned connections unblocks the opposite copy, avoiding the
 		// client-waits-for-EOF/proxy-waits-for-client deadlock.
 		closeConnections()
-		<-errs
+		second := <-errs
+		_ = second
 		return first
 	}
 

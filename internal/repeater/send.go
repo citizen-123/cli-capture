@@ -14,10 +14,10 @@ import (
 // trust store.
 var client = &http.Client{Timeout: 30 * time.Second}
 
-// Send renders the template with vars, sends it, and captures the exchange as a
-// new Flow — so a repeated request shows up in the traffic list and can be
-// inspected, exported, or repeated again. This is the single-shot primitive that
-// Repeater calls once and Sniper will call in a loop.
+// Send renders the template with vars and sends the request, capturing the
+// exchange as a new Flow. Repeated requests appear in the traffic list for
+// inspection, export, or further repeats. This is the single-shot primitive
+// that Repeater calls once and Sniper calls in a loop.
 func Send(t *Template, vars map[string]string) (*capture.Flow, error) {
 	req, logicalBody, proto, err := t.render(vars)
 	if err != nil {

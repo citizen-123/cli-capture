@@ -1,4 +1,4 @@
-// Package repeater provides variable substitution and request replaying — the
+// Package repeater provides variable substitution and request replaying, the
 // primitive under Burp-style Repeater (tweak a request and resend) and Sniper
 // (iterate an insertion point over a payload list) workflows.
 //
@@ -26,7 +26,7 @@ func Variables(s string) []string {
 }
 
 // Substitute replaces every {{name}} in s with vars[name]. Unknown variables
-// are left as the literal {{name}} so unfilled slots stay visible rather than
+// are left as the literal {{name}} so unfilled slots remain visible rather than
 // silently becoming empty.
 func Substitute(s string, vars map[string]string) string {
 	return varRe.ReplaceAllStringFunc(s, func(match string) string {

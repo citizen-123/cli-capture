@@ -20,8 +20,8 @@ func write(t *testing.T, dir, name, body string) string {
 	return path
 }
 
-// configHome points XDG_CONFIG_HOME at a temp dir and returns the resulting
-// cli-capture config directory.
+// configHome points the XDG config directory at a temp dir and returns the
+// resulting cli-capture config directory.
 func configHome(t *testing.T) string {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -61,7 +61,7 @@ func TestResolvePresetsAndPaths(t *testing.T) {
 
 func TestPathsFlagAccumulates(t *testing.T) {
 	var p Paths
-	// Repeating the flag and comma-separating must both work — the bug this
+	// Repeating the flag and comma-separating must both work, the bug this
 	// type exists to avoid is a second -config silently discarding the first.
 	_ = p.Set("base,dark")
 	_ = p.Set("work")
@@ -87,15 +87,15 @@ func TestLoadMergesInOrder(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 
-	// Last base wins.
+	// The last base setting takes precedence.
 	if got.Theme.Base != "light" {
 		t.Errorf("base = %q, want light", got.Theme.Base)
 	}
-	// Later color overrides earlier...
+	// Later color overrides earlier.
 	if got.Theme.Colors["focused"] != "9" {
 		t.Errorf("focused = %q, want 9", got.Theme.Colors["focused"])
 	}
-	// ...but untouched keys survive from the earlier file.
+	// Untouched keys remain from the earlier file.
 	if got.Theme.Colors["dim"] != "2" {
 		t.Errorf("dim = %q, want 2 (from the base file)", got.Theme.Colors["dim"])
 	}

@@ -13,13 +13,13 @@ import (
 	"github.com/charmbracelet/x/vt"
 )
 
-// VT is a full VT100/xterm terminal emulator backed by charmbracelet/x/vt: a
-// real cell grid — alternate screen buffer, absolute cursor positioning,
-// scroll regions — so full-screen TUI targets (vim, htop, claude) render
-// correctly. This is the only Emulator implementation.
+// VT is a full VT100/xterm terminal emulator backed by charmbracelet/x/vt. It
+// provides a cell grid, an alternate screen buffer, absolute cursor
+// positioning, and scroll regions so full-screen TUI targets (vim, htop,
+// claude) render accurately. This is the only Emulator type in this package.
 type VT struct {
 	// mu serializes every call into term. Unlike vt10x (which this replaced),
-	// x/vt's Emulator does no locking of its own: Write runs on the PTY pump
+	// x/vt's Emulator doesn't lock internally: Write runs on the PTY pump
 	// goroutine, while Render and input forwarding run on Bubble Tea's
 	// Update/View goroutine. Without a lock spanning each full operation a
 	// Write landing mid-Render would tear a frame across old and new cells,
@@ -52,15 +52,15 @@ type VT struct {
 // memory a child that has stopped reading its PTY can consume.
 const replyFIFOSize = 64
 
-// NewVT creates an emulator of the given size. resp, if non-nil, receives the
-// terminal's replies to queries and mouse input emitted by the emulator — wire
-// it to the target's PTY input so query-driven TUIs don't hang and forwarded
-// clicks reach the child.
+// NewVT creates an emulator sized to cols by rows. When resp is non-nil, it
+// receives the terminal's replies to queries and mouse input emitted by the
+// emulator. Wire it to the target's PTY input so query-driven TUIs don't hang
+// and forwarded clicks go to the child.
 //
 // The pump goroutine always runs, even when resp is nil: x/vt's Read is
-// pull-based (backed by an io.Pipe), and query/mouse replies write into that
-// pipe synchronously. Draining unconditionally prevents a query or mouse event
-// from wedging the emulator when no response writer is configured.
+// pull-based (backed by an unbuffered Go pipe), and query/mouse replies write
+// into that pipe synchronously. Draining unconditionally prevents a query or
+// mouse event from wedging the emulator when no response writer is configured.
 func NewVT(cols, rows int, resp io.Writer) *VT {
 	if cols < 1 {
 		cols = 80
@@ -107,23 +107,23 @@ func NewVT(cols, rows int, resp io.Writer) *VT {
 		v.replies = make(chan []byte, replyFIFOSize)
 		go v.forwardReplies(resp)
 	} else {
-		// There is no forwarding goroutine in the discard case, so mark its
-		// lifecycle complete at construction.
+		// Discard mode skips the forwarding goroutine, so mark its lifecycle
+		// complete at construction.
 		close(v.writerDone)
 	}
 	go v.pumpReplies()
 	return v
 }
 
-// pumpReplies is the sole reader of the emulator's outgoing byte stream. Read
-// blocks on an empty pipe rather than returning zero bytes, which is exactly
-// what lets this goroutine sit idle between replies instead of busy-looping.
+// pumpReplies is the only reader of the emulator's outgoing byte stream. Read
+// blocks on an empty pipe rather than returning zero bytes. Blocking lets this
+// goroutine wait between replies instead of busy-looping.
 //
-// x/vt backs that stream with an unbuffered io.Pipe. Query handlers and mouse
+// x/vt backs that stream with an unbuffered Go pipe. Query handlers and mouse
 // forwarding synchronously write the other end, so this loop must never wait
 // for the child to drain its PTY: doing so makes the next producer wait for
-// this reader while that producer holds VT.mu, freezing Bubble Tea's only
-// update/render loop.
+// this reader while VT.mu is locked, freezing Bubble Tea's only update/render
+// loop.
 //
 // Each read is copied into a fixed FIFO for forwardReplies. When all 64 slots
 // are occupied, the newest whole read chunk is dropped; retained chunks are
@@ -142,7 +142,7 @@ func (v *VT) pumpReplies() {
 			case v.replies <- reply:
 			default:
 				// Drop silently. Logging here would synchronously call another
-				// arbitrary io.Writer from the sole emulator-pipe reader, recreating
+				// arbitrary writer from the only emulator-pipe reader, recreating
 				// the deadlock this non-blocking hand-off exists to prevent. A mouse
 				// event storm would also turn saturation into log amplification.
 			}
@@ -157,16 +157,16 @@ func (v *VT) pumpReplies() {
 }
 
 // forwardReplies is the only goroutine that writes to resp, preserving the
-// order pumpReplies observed whenever the target is healthy. A write error ends
-// forwarding but cannot end pumpReplies, so later emulator writes still have
-// their required pipe reader. Likewise, a blocked write parks only this one
-// goroutine: it holds neither VT.mu nor the emulator pipe reader.
+// order pumpReplies observed while the target keeps reading. Write errors end
+// forwarding without ending pumpReplies, so later emulator writes still have
+// their required pipe reader. When a write blocks, only this goroutine parks,
+// and it never locks VT.mu or blocks the emulator pipe reader.
 func (v *VT) forwardReplies(resp io.Writer) {
 	defer close(v.writerDone)
 	for {
 		// Prefer cancellation over taking queued work when Close has already
-		// begun. The second check covers stop closing at the same time the
-		// receive below becomes ready.
+		// begun. The second check handles stop closing concurrently with the
+		// receive below becoming ready.
 		select {
 		case <-v.stop:
 			return
@@ -194,24 +194,24 @@ func (v *VT) forwardReplies(resp io.Writer) {
 }
 
 // closeGrace bounds how long Close waits for the reply goroutines to exit. The
-// wait is normally instant — closing the emulator's reply input unblocks
-// pumpReplies and stop unblocks forwardReplies — so this only elapses when an
-// arbitrary resp.Writer is already blocked inside Write and provides no
-// cancellation mechanism.
+// wait is normally instant, closing the emulator's reply input unblocks
+// pumpReplies and stop unblocks forwardReplies, so this only elapses when an
+// arbitrary response writer is already blocked inside Write and doesn't
+// support cancellation.
 const closeGrace = 250 * time.Millisecond
 
-// Close stops the emulator, signals the reply writer, and waits for both owned
-// goroutines to exit. Repeated calls are safe.
+// Close stops the emulator and signals the reply writer, then waits for both
+// owned goroutines to exit. Repeated calls are safe.
 //
-// The wait is bounded because no operation on VT can wake an arbitrary
-// io.Writer already blocked in resp.Write. That one goroutine owns no locks and
-// no unbounded queue, but waiting for it forever would turn a wedged child into
-// a wedged quit — taking away the operator's final escape hatch.
+// Because no operation on VT can wake an arbitrary writer already blocked in a
+// resp Write call, Close bounds its wait instead of blocking forever and
+// turning a wedged child into a wedged quit. Any goroutine still parked in
+// Write after the grace period doesn't leak locks or unbounded queues.
 //
 // A write deadline would cancel the actual PTY write, but darwin rejects
 // SetWriteDeadline on a PTY master ("file type does not support deadline").
-// The stop channel therefore cancels every writer state under our control; past
-// the grace period, only the single in-progress external Write can remain.
+// The stop channel cancels every writer state under our control, so past the
+// grace period only an in-progress external Write can remain.
 //
 // Unlike a goroutine-per-write timeout, this design can never accumulate an
 // unbounded number of abandoned goroutines or reorder writes.
@@ -222,7 +222,7 @@ func (v *VT) Close() error {
 		close(v.stop)
 		// x/vt's Close cannot be used here until charmbracelet/x#879/#881 is
 		// fixed: it races its plain closed bool against pumpReplies' concurrent
-		// Read. InputPipe is the same io.PipeWriter Close closes, so closing it
+		// Read. InputPipe is the same pipe writer Close closes, so closing it
 		// directly provides the real shutdown signal without touching that
 		// unsynchronized flag.
 		v.closeErr = v.replyInput.Close()
@@ -266,7 +266,7 @@ func (v *VT) Resize(cols, rows int) {
 	v.resizeLocked(cols, rows)
 }
 
-// resizeLocked is Resize's body, split out so Render (which already holds
+// resizeLocked is the body of Resize, split out so Render (which already locks
 // mu) can resize without recursively locking a non-reentrant mutex.
 func (v *VT) resizeLocked(cols, rows int) {
 	if cols < 1 || rows < 1 || (cols == v.cols && rows == v.rows) {
@@ -277,11 +277,10 @@ func (v *VT) resizeLocked(cols, rows int) {
 }
 
 // Render returns the current screen clipped to width×height, with SGR
-// escapes so colors and attributes survive into the pane. It walks CellAt
-// directly — Emulator.Render renders the whole screen unclipped, which isn't
-// what a fixed-size pane needs — and uses Style.Diff to emit only the SGR
-// delta between adjacent cells, the same approach x/vt's own Line.Render
-// uses internally.
+// escapes so colors and attributes appear in the pane. It walks CellAt
+// directly because the emulator's Render returns the whole screen unclipped,
+// which isn't what a fixed-size pane needs. It computes the SGR delta between
+// adjacent cells with Diff, matching how x/vt renders lines internally.
 func (v *VT) Render(width, height int) string {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -391,8 +390,8 @@ var mouseButtons = map[MouseButton]vt.MouseButton{
 }
 
 // isWheelButton reports whether b is one of the four scroll-wheel buttons,
-// which xterm's protocol always reports as a button press — never a release
-// or a motion — regardless of what MouseAction the event carried.
+// which xterm's protocol always reports as a button press regardless of the
+// event's MouseAction.
 func isWheelButton(b MouseButton) bool {
 	switch b {
 	case MouseButtonWheelUp, MouseButtonWheelDown, MouseButtonWheelLeft, MouseButtonWheelRight:
@@ -404,10 +403,10 @@ func isWheelButton(b MouseButton) bool {
 
 // ForwardMouse translates ev into the terminal's native mouse-reporting
 // protocol and feeds it to the emulator. SendMouse gates itself on the child
-// having enabled a mouse-tracking DECSET mode — emitting nothing at all if it
-// hasn't — so this never needs to check first. The bytes it does produce flow
-// out through the same pumpReplies goroutine and resp writer that carry the
-// terminal's own query replies; ForwardMouse itself never touches resp.
+// having enabled a mouse-tracking DECSET mode and doesn't emit anything if it
+// hasn't, so this never needs to check first. Any bytes it produces go out
+// through the same pumpReplies goroutine and resp writer used for the
+// terminal's own query replies. ForwardMouse itself never touches resp.
 func (v *VT) ForwardMouse(ev MouseEvent) {
 	button, ok := mouseButtons[ev.Button]
 	if !ok {

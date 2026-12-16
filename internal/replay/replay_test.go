@@ -21,7 +21,7 @@ func TestResendHTTP(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotMethod, gotPath, gotHeader = r.Method, r.URL.Path, r.Header.Get("X-Marker")
 		w.WriteHeader(201)
-		w.Write([]byte("replayed-body"))
+		_, _ = w.Write([]byte("replayed-body"))
 	}))
 	defer srv.Close()
 
@@ -72,7 +72,7 @@ func TestResendReencodesCapturedGzipBody(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		defer reader.Close()
+		defer func() { _ = reader.Close() }()
 		got, decodeErr = io.ReadAll(reader)
 		w.WriteHeader(http.StatusNoContent)
 	}))
@@ -216,7 +216,7 @@ func TestResendAppliesRepeatedContentEncodingsInOrder(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		defer gzipReader.Close()
+		defer func() { _ = gzipReader.Close() }()
 		got, decodeErr = io.ReadAll(gzipReader)
 		w.WriteHeader(http.StatusNoContent)
 	}))

@@ -69,9 +69,9 @@ homebrew_casks:
     # doesn't block the freshly downloaded tool.
     hooks:
       post:
-        install: |
-          if OS.mac?
-            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/cli-capture"]
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/cli-capture"]
           end
 
 changelog:

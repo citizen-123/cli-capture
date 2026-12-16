@@ -2,20 +2,20 @@ package repeater
 
 import "iter"
 
-// AttackMode selects how payload lists are paired with insertion points, mirror-
-// ing Burp Intruder's modes.
+// AttackMode selects how payload lists are paired with insertion points,
+// mirroring Burp Intruder's modes.
 type AttackMode int
 
 const (
 	// Single is one request with fixed values (plain Repeater, not an attack).
 	Single AttackMode = iota
-	// Sniper walks one position at a time over its payload list, leaving the
-	// others at their baseline. Requests = Σ len(list_i).
+	// Sniper walks one position at a time over its payload list. Other
+	// positions keep their baseline values. Requests = Σ len(list_i).
 	Sniper
 	// BatteringRam puts the same payload in every position at once, iterating one
 	// shared list (Lists[0]). Requests = len(Lists[0]).
 	BatteringRam
-	// Pitchfork advances every position's list in lockstep. Requests = min length.
+	// Pitchfork advances every position's list together by index. Requests = min length.
 	Pitchfork
 	// ClusterBomb takes the cartesian product of every position's list.
 	// Requests = Π len(list_i).
@@ -40,9 +40,9 @@ func (m AttackMode) String() string {
 // Modes is the cycle order for a mode selector.
 var Modes = []AttackMode{Single, Sniper, BatteringRam, Pitchfork, ClusterBomb}
 
-// Attack describes an intruder run: which variables are insertion points, the
-// payload list for each (aligned with Positions), and a baseline value map for
-// positions not being fuzzed on a given request.
+// Attack describes an intruder run. Positions names the insertion-point
+// variables and Lists supplies the aligned payload list for each. Base provides
+// baseline values for positions not fuzzed on a request.
 type Attack struct {
 	Mode      AttackMode
 	Positions []string

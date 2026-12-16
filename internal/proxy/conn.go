@@ -9,10 +9,10 @@ import (
 	"time"
 )
 
-// peekConn wraps a net.Conn whose leading bytes were already buffered into a
-// *bufio.Reader (because we peeked the request line). Reads are served from the
-// buffer first so nothing the proxy peeked is lost when the protocol handler
-// takes over. Writes and everything else pass straight through.
+// peekConn wraps a connection whose leading bytes were already buffered into a
+// buffered reader (because we peeked the request line). Reads are served from
+// the buffer first so nothing the proxy peeked is lost when the protocol
+// handler takes over. Writes and everything else pass straight through.
 type peekConn struct {
 	net.Conn
 	br *bufio.Reader
@@ -50,9 +50,9 @@ func (c *replayConn) Read(p []byte) (int, error) {
 	return c.Conn.Read(p)
 }
 
-// clientHelloProbe records a bounded prefix and suppresses writes. crypto/tls
-// can therefore parse the ClientHello without consuming client bytes or
-// sending the probe's deliberate handshake failure back to the client.
+// clientHelloProbe records a bounded prefix and suppresses writes. That lets
+// crypto/tls parse the ClientHello without consuming client bytes or sending
+// the probe's deliberate handshake failure back to the client.
 type clientHelloProbe struct {
 	net.Conn
 	prefix []byte
@@ -74,9 +74,8 @@ func (c *clientHelloProbe) Read(p []byte) (int, error) {
 func (*clientHelloProbe) Write(p []byte) (int, error) { return len(p), nil }
 
 // sniffClientHello uses the standard library's TLS parser so its SNI behavior
-// stays aligned with the TLS server that will ultimately handle the connection.
-// Every byte read during the byte- and time-bounded probe is replayed to the
-// next consumer.
+// matches the TLS server that handles the connection. Every byte read during
+// the byte- and time-bounded probe is replayed to the next consumer.
 func sniffClientHello(conn net.Conn) (serverName string, replay net.Conn, err error) {
 	return sniffClientHelloWithin(conn, clientHelloPeekTimeout)
 }

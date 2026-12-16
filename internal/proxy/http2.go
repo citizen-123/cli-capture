@@ -27,9 +27,9 @@ import (
 func (p *Proxy) serveH2(client net.Conn, target, sni string) {
 	upstream := &http2.Transport{TLSClientConfig: p.upstreamConfig(sni)}
 	rp := &httputil.ReverseProxy{
-		Director: func(req *http.Request) {
-			req.URL.Scheme = "https"
-			req.URL.Host = target
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.Out.URL.Scheme = "https"
+			pr.Out.URL.Host = target
 		},
 		Transport:     &h2Capture{base: upstream, proxy: p, target: target, sni: sni},
 		FlushInterval: -1,
@@ -39,8 +39,8 @@ func (p *Proxy) serveH2(client net.Conn, target, sni string) {
 }
 
 // h2Capture is the RoundTripper the ReverseProxy calls per stream. It records
-// the flow, runs the request-side intercept hook, splices gRPC message parsers
-// into the request/response bodies, and reads gRPC status from the trailers.
+// each flow and runs the request-side intercept hook. For gRPC streams, it also
+// parses request and response messages and reads gRPC status from the trailers.
 type h2Capture struct {
 	base   http.RoundTripper
 	proxy  *Proxy
@@ -80,7 +80,7 @@ func (c *h2Capture) RoundTrip(req *http.Request) (*http.Response, error) {
 	c.proxy.store.Add(flow)
 	touch := func() { c.proxy.store.Touch(flow) }
 
-	// --- request side ---
+	// Request side.
 	switch {
 	case c.proxy.tamper.ShouldInterceptRequest(flow) && isGRPC && hasH2RequestBody(req):
 		// Streaming gRPC being intercepted: tamper each message in flight, so a
@@ -104,7 +104,7 @@ func (c *h2Capture) RoundTrip(req *http.Request) (*http.Response, error) {
 	case c.proxy.tamper.ShouldInterceptRequest(flow) && hasH2RequestBody(req):
 		// Unary/non-gRPC being intercepted: buffer→pause→edit→forward the body.
 		body, _ := io.ReadAll(req.Body)
-		req.Body.Close()
+		_ = req.Body.Close()
 		reqMsg.Body = body
 		reqMsg.Raw = body
 		out, drop := c.proxy.tamper.BeforeForward(flow, reqMsg)
@@ -121,7 +121,7 @@ func (c *h2Capture) RoundTrip(req *http.Request) (*http.Response, error) {
 		req.Body = io.NopCloser(bytes.NewReader(out))
 
 	default:
-		// Not intercepted: observe while retaining the bytes that reach upstream.
+		// Not intercepted: observe while retaining the bytes sent upstream.
 		reqMsg.Raw = h2HeaderDump(req)
 		switch {
 		case !hasH2RequestBody(req):
@@ -178,7 +178,7 @@ func (c *h2Capture) RoundTrip(req *http.Request) (*http.Response, error) {
 	flow.Response = respMsg
 	touch()
 
-	// --- response side ---
+	// Response side.
 	switch {
 	case c.proxy.tamper.ShouldInterceptResponse(flow) && isGRPC:
 		// Streaming gRPC being intercepted: tamper each message in flight.
@@ -197,7 +197,7 @@ func (c *h2Capture) RoundTrip(req *http.Request) (*http.Response, error) {
 	case c.proxy.tamper.ShouldInterceptResponse(flow):
 		// Unary/non-gRPC being intercepted: buffer→pause→edit→deliver.
 		body, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		readGRPCStatus(resp, respMsg) // trailers are populated once the body is fully read
 		respMsg.Body = capture.DecodeContentEncoding(body, strings.Join(resp.Header.Values("Content-Encoding"), ","))
 		respMsg.Raw = body
@@ -239,8 +239,8 @@ func (c *h2Capture) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // grpcTransform builds a per-message tamper callback. The hook sees the
-// captured input, while the Flow records only the bytes actually forwarded (or
-// delivered); dropped messages are omitted.
+// captured input, while the Flow records only the bytes actually forwarded or
+// delivered. Dropped messages are omitted.
 func (c *h2Capture) grpcTransform(flow *capture.Flow, dir capture.Direction, touch func(), hook func(*capture.Flow, *capture.Message) ([]byte, bool)) protocol.GRPCTransform {
 	return func(m protocol.GRPCMessage) ([]byte, bool) {
 		out, drop := hook(flow, grpcMsg(dir, m))
@@ -309,7 +309,7 @@ func setBody(h http.Header, contentLength *int64, n int) {
 	}
 }
 
-// bodyWrap is a pass-through ReadCloser that fires onEOF once when the reader
+// bodyWrap is a pass-through ReadCloser that calls onEOF once when the reader
 // reaches EOF. Request capture may also supply onClose to finalize a fully
 // consumed fixed-length body whose transport does not perform a final EOF read.
 type bodyWrap struct {
