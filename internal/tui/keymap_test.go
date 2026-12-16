@@ -236,3 +236,55 @@ func TestKeysForIsStable(t *testing.T) {
 		}
 	}
 }
+
+func TestCtrlSpaceIsAcceptedAsTheLeader(t *testing.T) {
+	// Terminals send NUL for Ctrl+Space. Bubble Tea calls that key ctrl+@, and
+	// both spellings must resolve to it. LeaderName keeps the user's spelling.
+	for _, leader := range []string{"ctrl+space", "ctrl+@"} {
+		t.Run(leader, func(t *testing.T) {
+			km, err := NewKeyMap(leader, nil)
+			if err != nil {
+				t.Fatalf("NewKeyMap(%q): %v", leader, err)
+			}
+			if km.Leader != tea.KeyNull {
+				t.Errorf("leader = %v, want NUL", km.Leader)
+			}
+			if km.LeaderName != leader {
+				t.Errorf("leader name = %q, want %q", km.LeaderName, leader)
+			}
+			// NUL is the zero key type, so the keymap must still differ from the
+			// zero value that falls back to defaults.
+			if got := km.Action(ctxTraffic, "j"); got != ActFlowNext {
+				t.Errorf("Action(traffic, j) = %q, want %q", got, ActFlowNext)
+			}
+			if out := (Model{}).WithKeys(km).helpView(); !strings.Contains(out, "Ctrl+Space") {
+				t.Error("help should name the leader as Ctrl+Space")
+			}
+		})
+	}
+}
+
+// The rejection message lists the accepted leaders by hand, so it can drift
+// from controlKeyType. Every accepted spelling outside the stated
+// "ctrl+a … ctrl+z" range must appear in it by name.
+func TestLeaderErrorNamesEveryAcceptedSpelling(t *testing.T) {
+	_, err := NewKeyMap("definitely-not-a-key", nil)
+	if err == nil {
+		t.Fatal("NewKeyMap with a junk leader should fail")
+	}
+	names := []string{"ctrl+space"}
+	for i := 0; i <= 26; i++ {
+		names = append(names, tea.KeyType(i).String())
+	}
+	for _, name := range names {
+		if _, ok := controlKeyType(name); !ok {
+			continue
+		}
+		if len(name) == len("ctrl+a") && name[5] >= 'a' && name[5] <= 'z' {
+			continue
+		}
+		if !strings.Contains(err.Error(), name) {
+			t.Errorf("rejection message should name the accepted leader %q: %v", name, err)
+		}
+	}
+}
