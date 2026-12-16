@@ -74,6 +74,8 @@ func (p *Proxy) serveH2(client net.Conn, target, sni string) {
 	}
 
 	newH2Server().ServeConn(client, newH2ServeConnOpts(rp))
+	// The upstream connection belongs to this client connection alone.
+	upstream.CloseIdleConnections()
 }
 
 // h2Capture is the RoundTripper the ReverseProxy calls per stream. It records

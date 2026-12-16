@@ -24,7 +24,7 @@ func TestSniffClientHelloFragmentedAndReplayable(t *testing.T) {
 	fragmented := fragmentHandshakeRecords(t, hello, 7)
 	source := &memoryConn{input: fragmented, readChunk: 3}
 
-	serverName, replay, err := sniffClientHello(source)
+	serverName, replay, err := sniffClientHelloWithin(source, tlsHandshakeTimeout)
 	if err != nil {
 		t.Fatalf("sniff ClientHello: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestSniffClientHelloMalformedAndOversizedAreBoundedAndReplayable(t *testing
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			source := &memoryConn{input: tt.input, readChunk: 11}
-			_, replay, err := sniffClientHello(source)
+			_, replay, err := sniffClientHelloWithin(source, tlsHandshakeTimeout)
 			if err == nil {
 				t.Fatal("sniff unexpectedly accepted invalid ClientHello")
 			}

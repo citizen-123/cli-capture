@@ -134,13 +134,9 @@ func (c *clientHelloProbe) Read(p []byte) (int, error) {
 
 func (*clientHelloProbe) Write(p []byte) (int, error) { return len(p), nil }
 
-// sniffClientHello uses the standard library's TLS parser so its SNI behavior
-// matches the TLS server that handles the connection. Every byte read during
-// the byte- and time-bounded probe is replayed to the next consumer.
-func sniffClientHello(conn net.Conn) (serverName string, replay net.Conn, err error) {
-	return sniffClientHelloWithin(conn, tlsHandshakeTimeout)
-}
-
+// sniffClientHelloWithin uses the standard library's TLS parser so its SNI
+// behavior matches the TLS server that handles the connection. Every byte read
+// during the byte- and time-bounded probe is replayed to the next consumer.
 func sniffClientHelloWithin(conn net.Conn, timeout time.Duration) (serverName string, replay net.Conn, err error) {
 	probe := &clientHelloProbe{
 		Conn:   conn,
