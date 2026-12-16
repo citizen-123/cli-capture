@@ -316,6 +316,15 @@ func (w *liveWebSocket) receive(t *testing.T, dir capture.Direction, opcode byte
 	}
 }
 
+func TestWebSocketForwardsTheCloseReply(t *testing.T) {
+	live := openLiveWebSocket(t, intercept.NewEngine())
+	live.send(t, capture.ClientToServer, opClose, "")
+	live.receive(t, capture.ClientToServer, opClose, "")
+	// The proxy must forward the server's reply Close to the client.
+	live.send(t, capture.ServerToClient, opClose, "")
+	live.receive(t, capture.ServerToClient, opClose, "")
+}
+
 func TestWebSocketDirectionalInterception(t *testing.T) {
 	for _, tc := range []struct {
 		name                string

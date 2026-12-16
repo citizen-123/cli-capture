@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/citizen-123/cli-capture/internal/capture"
@@ -23,6 +24,7 @@ type wsSession struct {
 	cmu, smu       sync.Mutex
 	flow           *capture.Flow
 	touch          func()
+	closes         atomic.Int32 // Close frames forwarded, one per direction
 }
 
 // writeFrame records a delivered data frame before releasing its destination's
@@ -321,7 +323,9 @@ func pumpWS(s *wsSession, src *bufio.ReadWriter, f *capture.Flow, dir capture.Di
 			}
 			return err
 		}
-		if fr.Opcode == opClose {
+		// Keep pumping after the first Close so the peer's reply Close is
+		// forwarded. Ending here would cut the connection mid-handshake.
+		if fr.Opcode == opClose && s.closes.Add(1) == 2 {
 			return nil
 		}
 	}
